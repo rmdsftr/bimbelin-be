@@ -1,0 +1,46 @@
+package router
+
+import (
+	"net/http"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"bimbelin/internal/modules/akun"
+	"bimbelin/internal/modules/users"
+	"bimbelin/internal/platform/config"
+	"bimbelin/internal/platform/database/sqlc"
+	"bimbelin/internal/platform/httpx"
+	"bimbelin/internal/platform/middleware/auth"
+	"bimbelin/internal/platform/middleware/logger"
+	"bimbelin/internal/platform/middleware/recovery"
+	"bimbelin/internal/platform/middleware/requestid"
+	"bimbelin/internal/sources/oauth"
+)
+
+func New(db *pgxpool.Pool, cfg config.Config) http.Handler {
+	q := sqlc.New(db)
+
+	tokens := auth.NewToken(cfg.Auth)
+
+	userSvc := users.NewService(users.NewRepository(db, q))
+	akunSvc := akun.NewService(akun.NewRepository(db, q), tokens, userSvc, oauth.NewGoogle(cfg.Google))
+
+	g := newGuards(auth.New(tokens, userSvc))
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", notFound)
+
+	akunRoutes(mux, akun.NewHandler(akunSvc))
+	userRoutes(mux, g, users.NewHandler(userSvc))
+
+	var handler http.Handler = mux
+	handler = recovery.New(handler)
+	handler = logger.New(handler)
+	handler = requestid.New(handler)
+
+	return handler
+}
+
+func notFound(w http.ResponseWriter, r *http.Request) {
+	httpx.WriteError(w, r, httpx.NotFound("endpoint tidak ditemukan", nil))
+}

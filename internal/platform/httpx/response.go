@@ -1,0 +1,72 @@
+package httpx
+
+import (
+	"bimbelin/internal/platform/middleware/requestid"
+	"bytes"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+)
+
+type ResponseEnvelope struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+	Data    any    `json:"data,omitempty"`
+}
+
+func Write(w http.ResponseWriter, code int, args any) {
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(args); err != nil {
+		slog.Error("error encoding body", "error", err)
+
+		w.Header().Set("Content-Type", "text/plain")
+		w.WriteHeader(http.StatusInternalServerError)
+		w.Write([]byte(MsgInternalServer))
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	w.Write(buf.Bytes())
+}
+
+func WriteResponse(w http.ResponseWriter, code int, msg string, data any) {
+	body := ResponseEnvelope{
+		Code:    code,
+		Message: msg,
+		Data:    data,
+	}
+
+	Write(w, code, body)
+}
+
+func WriteError(w http.ResponseWriter, r *http.Request, err error) {
+	reqID, _ := r.Context().Value(requestid.IDKey).(string)
+
+	code := http.StatusInternalServerError
+	body := ErrorEnvelope{
+		RequestID: reqID,
+		Status:    string(ErrInternalServer),
+		Message:   MsgInternalServer,
+	}
+
+	var ae *AppError
+	if errors.As(err, &ae) && ae.Code() < 500 {
+		code = ae.Code()
+		body.Status = string(ae.Status)
+		body.Message = ae.Reason
+	}
+
+	level := slog.LevelInfo
+	if code >= 500 {
+		level = slog.LevelError
+	}
+	slog.LogAttrs(r.Context(), level, "request gagal",
+		slog.String("request_id", reqID),
+		slog.Int("status", code),
+		slog.Any("error", err),
+	)
+
+	Write(w, code, body)
+}

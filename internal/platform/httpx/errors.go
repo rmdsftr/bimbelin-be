@@ -1,0 +1,114 @@
+package httpx
+
+import (
+	"net/http"
+)
+
+type ErrStatus string
+
+const (
+	ErrNotFound       ErrStatus = "NOT_FOUND"
+	ErrBadRequest     ErrStatus = "BAD_REQUEST"
+	ErrUnauthorized   ErrStatus = "UNAUTHORIZED"
+	ErrTokenExpired   ErrStatus = "TOKEN_EXPIRED"
+	ErrForbidden      ErrStatus = "FORBIDDEN"
+	ErrConflict       ErrStatus = "CONFLICT"
+	ErrInternalServer ErrStatus = "INTERNAL_SERVER_ERROR"
+)
+
+const MsgInternalServer = "Terjadi kesalahan pada server"
+
+type AppError struct {
+	Status ErrStatus
+	Reason string
+	Cause  error
+}
+
+type ErrorEnvelope struct {
+	RequestID string `json:"request_id"`
+	Status    string `json:"status"`
+	Message   string `json:"message"`
+}
+
+func (ae *AppError) Error() string {
+	if ae.Cause == nil {
+		return ae.Reason
+	}
+	return ae.Reason + ": " + ae.Cause.Error()
+}
+
+func (ae *AppError) Unwrap() error {
+	return ae.Cause
+}
+
+func (ae *AppError) Code() int {
+	switch ae.Status {
+	case ErrNotFound:
+		return http.StatusNotFound
+	case ErrBadRequest:
+		return http.StatusBadRequest
+	case ErrUnauthorized, ErrTokenExpired:
+		return http.StatusUnauthorized
+	case ErrForbidden:
+		return http.StatusForbidden
+	case ErrConflict:
+		return http.StatusConflict
+	default:
+		return http.StatusInternalServerError
+	}
+}
+
+func NotFound(reason string, cause error) *AppError {
+	return &AppError{
+		Status: ErrNotFound,
+		Reason: reason,
+		Cause:  cause,
+	}
+}
+
+func InternalError(reason string, cause error) *AppError {
+	return &AppError{
+		Status: ErrInternalServer,
+		Reason: reason,
+		Cause:  cause,
+	}
+}
+
+func BadRequest(reason string, cause error) *AppError {
+	return &AppError{
+		Status: ErrBadRequest,
+		Reason: reason,
+		Cause:  cause,
+	}
+}
+
+func Unauthorized(reason string, cause error) *AppError {
+	return &AppError{
+		Status: ErrUnauthorized,
+		Reason: reason,
+		Cause:  cause,
+	}
+}
+
+func TokenExpired(reason string, cause error) *AppError {
+	return &AppError{
+		Status: ErrTokenExpired,
+		Reason: reason,
+		Cause:  cause,
+	}
+}
+
+func Forbidden(reason string) *AppError {
+	return &AppError{
+		Status: ErrForbidden,
+		Reason: reason,
+	}
+}
+
+func Conflict(reason string, cause error) *AppError {
+	return &AppError{
+		Status: ErrConflict,
+		Reason: reason,
+		Cause:  cause,
+	}
+}
