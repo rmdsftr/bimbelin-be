@@ -174,7 +174,7 @@ type HonorItem struct {
 type Jenjang struct {
 	ID                 int64            `json:"id"`
 	NamaJenjang        string           `json:"nama_jenjang"`
-	Urutan             *int16           `json:"urutan"`
+	Urutan             int16            `json:"urutan"`
 	DefaultTarif       *decimal.Decimal `json:"default_tarif"`
 	DefaultDurasiMenit *int16           `json:"default_durasi_menit"`
 }
@@ -219,7 +219,7 @@ type Materi struct {
 	JenjangID int64   `json:"jenjang_id"`
 	Topik     string  `json:"topik"`
 	Deskripsi *string `json:"deskripsi"`
-	Urutan    *int16  `json:"urutan"`
+	Urutan    int16   `json:"urutan"`
 	IsActive  bool    `json:"is_active"`
 }
 
@@ -298,8 +298,8 @@ type Siswa struct {
 	Nisn      *string            `json:"nisn"`
 	NamaSiswa string             `json:"nama_siswa"`
 	JenjangID int64              `json:"jenjang_id"`
-	Kelas     *int16             `json:"kelas"`
-	Sekolah   *string            `json:"sekolah"`
+	Kelas     int16              `json:"kelas"`
+	Sekolah   string             `json:"sekolah"`
 	NamaWali  *string            `json:"nama_wali"`
 	NoHpWali  *string            `json:"no_hp_wali"`
 	EmailWali *string            `json:"email_wali"`

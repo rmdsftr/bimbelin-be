@@ -56,6 +56,7 @@ func WriteError(w http.ResponseWriter, r *http.Request, err error) {
 		code = ae.Code()
 		body.Status = string(ae.Status)
 		body.Message = ae.Reason
+		body.Data = ae.Data
 	}
 
 	level := slog.LevelInfo

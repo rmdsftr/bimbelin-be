@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 )
 
@@ -60,4 +61,24 @@ func BindQuery(r *http.Request, key string) (string, error) {
 		return "", BadRequest(fmt.Sprintf("Query %s wajib diisi", key), nil)
 	}
 	return value, nil
+}
+
+func PathInt64(r *http.Request, key string) (int64, error) {
+	n, err := strconv.ParseInt(r.PathValue(key), 10, 64)
+	if err != nil || n < 1 {
+		return 0, BadRequest(fmt.Sprintf("Path %s tidak valid", key), err)
+	}
+	return n, nil
+}
+
+func QueryInt(r *http.Request, key string, fallback int) (int, error) {
+	value := strings.TrimSpace(r.URL.Query().Get(key))
+	if value == "" {
+		return fallback, nil
+	}
+	n, err := strconv.Atoi(value)
+	if err != nil {
+		return 0, BadRequest(fmt.Sprintf("Query %s harus berupa angka", key), err)
+	}
+	return n, nil
 }

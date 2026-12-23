@@ -22,12 +22,19 @@ type AppError struct {
 	Status ErrStatus
 	Reason string
 	Cause  error
+	Data   any
 }
 
 type ErrorEnvelope struct {
 	RequestID string `json:"request_id"`
 	Status    string `json:"status"`
 	Message   string `json:"message"`
+	Data      any    `json:"data,omitempty"`
+}
+
+func (ae *AppError) WithData(data any) *AppError {
+	ae.Data = data
+	return ae
 }
 
 func (ae *AppError) Error() string {

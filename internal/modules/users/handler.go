@@ -4,15 +4,19 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/google/uuid"
 
 	"bimbelin/internal/platform/httpx"
 	"bimbelin/internal/platform/middleware/auth"
+	"bimbelin/internal/platform/pagination"
 )
 
 type service interface {
 	GetProfile(ctx context.Context, id uuid.UUID) (Profile, error)
+	GetListUsers(ctx context.Context, p ListParams) ([]User, int64, error)
+	CreateUser(ctx context.Context, body CreateUserRequest) (User, error)
 }
 
 type Handler struct {
@@ -63,4 +67,63 @@ func (h *Handler) Me(w http.ResponseWriter, r *http.Request) {
 		Role:   profile.Role,
 		Foto:   profile.Foto,
 	})
+}
+
+func (h *Handler) ListUsers(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+
+	paging, err := pagination.FromRequest(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	users, total, err := h.svc.GetListUsers(r.Context(), ListParams{
+		Search: q.Get("search"),
+		Role:   strings.TrimSpace(q.Get("role")),
+		Status: strings.TrimSpace(q.Get("status")),
+		Paging: paging,
+	})
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	items := make([]userListItemResponse, 0, len(users))
+	for _, u := range users {
+		items = append(items, toUserListItem(u))
+	}
+
+	httpx.WriteResponse(w, http.StatusOK, "Daftar akun", pagination.NewPage(items, total, paging))
+}
+
+func (h *Handler) CreateUser(w http.ResponseWriter, r *http.Request) {
+	var body CreateUserRequest
+	if err := httpx.BindBody(w, r, &body); err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	u, err := h.svc.CreateUser(r.Context(), body)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	httpx.WriteResponse(w, http.StatusCreated, "Akun berhasil didaftarkan", toUserListItem(u))
+}
+
+func toUserListItem(u User) userListItemResponse {
+	status := "nonaktif"
+	if u.IsActive {
+		status = "aktif"
+	}
+	return userListItemResponse{
+		UserID: u.ID.String(),
+		Nama:   u.Nama,
+		Email:  u.Email,
+		Role:   u.Role,
+		Foto:   u.Foto,
+		Status: status,
+	}
 }

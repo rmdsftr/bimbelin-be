@@ -10,17 +10,19 @@ $$ LANGUAGE plpgsql;
 
 CREATE TABLE jenjang (
     id                   BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    nama_jenjang         VARCHAR(20) NOT NULL UNIQUE,
-    urutan               SMALLINT,
+    nama_jenjang         VARCHAR(20) NOT NULL,
+    urutan               SMALLINT NOT NULL,
     default_tarif        NUMERIC(18,2) CHECK (default_tarif >= 0),
     default_durasi_menit SMALLINT CHECK (default_durasi_menit > 0)
 );
+CREATE UNIQUE INDEX jenjang_nama_jenjang_lower_key ON jenjang (LOWER(nama_jenjang));
 
 CREATE TABLE mapel (
     id         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    nama_mapel VARCHAR(100) NOT NULL UNIQUE,
+    nama_mapel VARCHAR(100) NOT NULL,
     is_active  BOOLEAN NOT NULL DEFAULT TRUE
 );
+CREATE UNIQUE INDEX mapel_nama_mapel_lower_key ON mapel (LOWER(nama_mapel));
 
 CREATE TABLE materi (
     id         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -28,10 +30,10 @@ CREATE TABLE materi (
     jenjang_id BIGINT NOT NULL REFERENCES jenjang(id) ON DELETE RESTRICT,
     topik      VARCHAR(150) NOT NULL,
     deskripsi  TEXT,
-    urutan     SMALLINT,
-    is_active  BOOLEAN NOT NULL DEFAULT TRUE,
-    UNIQUE (mapel_id, jenjang_id, topik)
+    urutan     SMALLINT NOT NULL,
+    is_active  BOOLEAN NOT NULL DEFAULT TRUE
 );
+CREATE UNIQUE INDEX materi_mapel_jenjang_topik_lower_key ON materi (mapel_id, jenjang_id, LOWER(topik));
 CREATE INDEX materi_jenjang_id_idx ON materi (jenjang_id);
 
 CREATE TABLE tujuan_materi (

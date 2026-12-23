@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"bimbelin/internal/platform/database/sqlc"
@@ -58,5 +59,80 @@ func (r *Repository) GetProfile(ctx context.Context, id uuid.UUID) (Profile, err
 		Email: row.Email,
 		Role:  string(row.Role),
 		Foto:  row.Foto,
+	}, nil
+}
+
+func (r *Repository) GetListUsers(ctx context.Context, f UserFilter) ([]User, error) {
+	users, err := r.q.ListUsers(ctx, sqlc.ListUsersParams{
+		Q:        f.Search,
+		Role:     roleEnum(f.Role),
+		IsActive: f.IsActive,
+		Off:      f.Paging.Offset(),
+		Lim:      f.Paging.Limit(),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("ambil list akun: %w", err)
+	}
+
+	data := make([]User, 0, len(users))
+	for _, u := range users {
+		data = append(data, User{
+			ID:       u.ID,
+			Nama:     u.Nama,
+			Email:    u.Email,
+			Role:     string(u.Role),
+			Foto:     u.Foto,
+			IsActive: u.IsActive,
+		})
+	}
+
+	return data, nil
+}
+
+func (r *Repository) CountTotalUsers(ctx context.Context, f UserFilter) (int64, error) {
+	data, err := r.q.CountUsers(ctx, sqlc.CountUsersParams{
+		Q:        f.Search,
+		Role:     roleEnum(f.Role),
+		IsActive: f.IsActive,
+	})
+	if err != nil {
+		return 0, fmt.Errorf("ambil total akun: %w", err)
+	}
+	return data, nil
+}
+
+func roleEnum(role *string) *sqlc.RoleEnum {
+	if role == nil {
+		return nil
+	}
+	r := sqlc.RoleEnum(*role)
+	return &r
+}
+
+func (r *Repository) CreateUser(ctx context.Context, u NewUser) (User, error) {
+	row, err := r.q.CreateUser(ctx, sqlc.CreateUserParams{
+		ID:         uuid.New(),
+		Nama:       u.Nama,
+		Email:      u.Email,
+		Role:       sqlc.RoleEnum(u.Role),
+		NoHp:       u.NoHp,
+		NamaBank:   u.NamaBank,
+		NoRekening: u.NoRekening,
+	})
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "users_email_lower_key" {
+		return User{}, ErrEmailSudahTerdaftar
+	}
+	if err != nil {
+		return User{}, fmt.Errorf("simpan akun baru: %w", err)
+	}
+
+	return User{
+		ID:       row.ID,
+		Nama:     row.Nama,
+		Email:    row.Email,
+		Role:     string(row.Role),
+		Foto:     row.Foto,
+		IsActive: row.IsActive,
 	}, nil
 }

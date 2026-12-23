@@ -14,8 +14,14 @@ const (
 	refreshPath   = "/auth"
 )
 
+var cookieSecure = true
+
+func SetCookieSecure(secure bool) {
+	cookieSecure = secure
+}
+
 func SetCookies(w http.ResponseWriter, pair TokenPair) {
-	setCookie(w, accessCookie, pair.Access, accessPath, pair.AccessExp)
+	setCookie(w, accessCookie, pair.Access, accessPath, pair.RefreshExp)
 	setCookie(w, refreshCookie, pair.Refresh, refreshPath, pair.RefreshExp)
 }
 
@@ -43,7 +49,7 @@ func setCookie(w http.ResponseWriter, name, value, path string, exp time.Time) {
 		Path:     path,
 		Expires:  exp,
 		HttpOnly: true,
-		Secure:   true,
+		Secure:   cookieSecure,
 		SameSite: http.SameSiteLaxMode,
 	}
 	if value == "" {

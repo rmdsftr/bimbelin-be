@@ -11,13 +11,55 @@ import (
 )
 
 type Querier interface {
+	AktifkanMapel(ctx context.Context, id int64) (int64, error)
+	AktifkanMateriByMapel(ctx context.Context, mapelID int64) error
+	CekMapelAktif(ctx context.Context, id int64) (bool, error)
 	ClearWebSession(ctx context.Context, arg ClearWebSessionParams) error
+	CountJenjang(ctx context.Context) (int64, error)
+	CountMapel(ctx context.Context, isActive *bool) (int64, error)
+	CountMateri(ctx context.Context, arg CountMateriParams) (int64, error)
+	CountUsers(ctx context.Context, arg CountUsersParams) (int64, error)
+	CreateJenjang(ctx context.Context, arg CreateJenjangParams) error
+	CreateMapel(ctx context.Context, namaMapel string) error
+	CreateMateri(ctx context.Context, arg CreateMateriParams) (int64, error)
+	CreateTujuanMateri(ctx context.Context, arg CreateTujuanMateriParams) error
+	CreateUser(ctx context.Context, arg CreateUserParams) (CreateUserRow, error)
+	DeleteJenjang(ctx context.Context, id int64) (int64, error)
+	DeleteMapel(ctx context.Context, id int64) error
+	DeleteMateri(ctx context.Context, id int64) error
+	DeleteTujuanSelain(ctx context.Context, arg DeleteTujuanSelainParams) error
+	GetMapelByNama(ctx context.Context, nama string) (Mapel, error)
+	GetMapelMateri(ctx context.Context, id int64) (bool, error)
+	GetMateriUntukHapus(ctx context.Context, id int64) (GetMateriUntukHapusRow, error)
 	GetUserIdentityByEmail(ctx context.Context, email string) (GetUserIdentityByEmailRow, error)
 	GetUserIdentityByGoogleID(ctx context.Context, googleID *string) (GetUserIdentityByGoogleIDRow, error)
 	GetUserPayload(ctx context.Context, id uuid.UUID) (GetUserPayloadRow, error)
 	GetUserProfile(ctx context.Context, id uuid.UUID) (GetUserProfileRow, error)
+	InsertTujuanMateri(ctx context.Context, arg InsertTujuanMateriParams) error
 	LinkGoogleID(ctx context.Context, arg LinkGoogleIDParams) (int64, error)
+	ListJenjang(ctx context.Context, arg ListJenjangParams) ([]Jenjang, error)
+	ListMapel(ctx context.Context, arg ListMapelParams) ([]ListMapelRow, error)
+	ListMateri(ctx context.Context, arg ListMateriParams) ([]ListMateriRow, error)
+	ListMateriIDByMapelJenjang(ctx context.Context, arg ListMateriIDByMapelJenjangParams) ([]int64, error)
+	ListTujuanByMateri(ctx context.Context, materiIds []int64) ([]TujuanMateri, error)
+	ListTujuanIDByMateri(ctx context.Context, materiID int64) ([]int64, error)
+	ListUsers(ctx context.Context, arg ListUsersParams) ([]ListUsersRow, error)
+	LockMapel(ctx context.Context, id int64) (int64, error)
+	LockMateri(ctx context.Context, id int64) error
+	MapelDipakai(ctx context.Context, id int64) (bool, error)
+	NegasiUrutanTujuan(ctx context.Context, materiID int64) error
+	NonaktifkanMapel(ctx context.Context, id int64) error
+	NonaktifkanMateriByMapel(ctx context.Context, mapelID int64) error
+	RapikanUrutanJenjang(ctx context.Context) error
+	RapikanUrutanMateri(ctx context.Context, arg RapikanUrutanMateriParams) error
 	SetWebSession(ctx context.Context, arg SetWebSessionParams) error
+	UpdateJenjang(ctx context.Context, arg UpdateJenjangParams) (int64, error)
+	UpdateMapel(ctx context.Context, arg UpdateMapelParams) (int64, error)
+	UpdateMateri(ctx context.Context, arg UpdateMateriParams) error
+	UpdateTujuanMateri(ctx context.Context, arg UpdateTujuanMateriParams) error
+	UpdateUrutanJenjang(ctx context.Context, ids []int64) (int64, error)
+	UpdateUrutanMateri(ctx context.Context, arg UpdateUrutanMateriParams) (int64, error)
+	UpdateUrutanTujuanMateri(ctx context.Context, arg UpdateUrutanTujuanMateriParams) (int64, error)
 }
 
 var _ Querier = (*Queries)(nil)

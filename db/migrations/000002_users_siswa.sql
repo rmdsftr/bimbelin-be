@@ -16,8 +16,7 @@ CREATE TABLE users (
     web_session_id VARCHAR(64),
     last_login_at  TIMESTAMPTZ,
     created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
-    CONSTRAINT users_login_check CHECK (password IS NOT NULL OR google_id IS NOT NULL)
+    updated_at     TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE UNIQUE INDEX users_email_lower_key ON users (LOWER(email));
@@ -36,8 +35,8 @@ CREATE TABLE siswa (
     nisn       VARCHAR(10) UNIQUE,
     nama_siswa VARCHAR(100) NOT NULL,
     jenjang_id BIGINT NOT NULL REFERENCES jenjang(id) ON DELETE RESTRICT,
-    kelas      SMALLINT CHECK (kelas BETWEEN 1 AND 12),
-    sekolah    VARCHAR(100),
+    kelas      SMALLINT CHECK (kelas BETWEEN 1 AND 12) NOT NULL,
+    sekolah    VARCHAR(100) NOT NULL,
     nama_wali  VARCHAR(100),
     no_hp_wali VARCHAR(20),
     email_wali VARCHAR(150),

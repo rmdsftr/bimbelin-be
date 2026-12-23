@@ -48,9 +48,10 @@ type DB struct {
 }
 
 type Auth struct {
-	JWTSecret  string
-	AccessTTL  time.Duration
-	RefreshTTL time.Duration
+	JWTSecret    string
+	AccessTTL    time.Duration
+	RefreshTTL   time.Duration
+	CookieSecure bool
 }
 
 type Google struct {
@@ -89,9 +90,10 @@ func Load() (Config, error) {
 			QueryTimeout:    l.dur("DB_QUERY_TIMEOUT", 5*time.Second),
 		},
 		Auth: Auth{
-			JWTSecret:  l.required("JWT_SECRET"),
-			AccessTTL:  l.dur("JWT_ACCESS_TTL", 15*time.Minute),
-			RefreshTTL: l.dur("JWT_REFRESH_TTL", 7*24*time.Hour),
+			JWTSecret:    l.required("JWT_SECRET"),
+			AccessTTL:    l.dur("JWT_ACCESS_TTL", 15*time.Minute),
+			RefreshTTL:   l.dur("JWT_REFRESH_TTL", 7*24*time.Hour),
+			CookieSecure: l.boolean("COOKIE_SECURE", true),
 		},
 		Google: Google{
 			ClientID: l.required("GOOGLE_CLIENT_ID"),
@@ -104,6 +106,10 @@ func Load() (Config, error) {
 
 	if a := cfg.Auth; a.AccessTTL <= 0 || a.RefreshTTL <= a.AccessTTL {
 		l.errs = append(l.errs, fmt.Errorf("JWT_ACCESS_TTL harus lebih dari 0 dan JWT_REFRESH_TTL harus lebih lama dari JWT_ACCESS_TTL"))
+	}
+
+	if cfg.Server.Mode == "production" && !cfg.Auth.CookieSecure {
+		l.errs = append(l.errs, fmt.Errorf("COOKIE_SECURE tidak boleh false saat SERVER_MODE=production"))
 	}
 
 	if err := l.err(); err != nil {
@@ -160,6 +166,19 @@ func (l *loader) num(key string, def int) int {
 	v, err := strconv.Atoi(s)
 	if err != nil {
 		l.errs = append(l.errs, fmt.Errorf("%s harus berupa angka, dapat %q", key, s))
+		return def
+	}
+	return v
+}
+
+func (l *loader) boolean(key string, def bool) bool {
+	s := strings.TrimSpace(os.Getenv(key))
+	if s == "" {
+		return def
+	}
+	v, err := strconv.ParseBool(s)
+	if err != nil {
+		l.errs = append(l.errs, fmt.Errorf("%s harus berupa true atau false, dapat %q", key, s))
 		return def
 	}
 	return v

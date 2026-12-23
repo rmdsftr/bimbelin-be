@@ -25,6 +25,78 @@ func (q *Queries) ClearWebSession(ctx context.Context, arg ClearWebSessionParams
 	return err
 }
 
+const countUsers = `-- name: CountUsers :one
+SELECT count(*)
+FROM users
+WHERE (
+  $1::text IS NULL
+  OR nama  ILIKE '%' || $1::text || '%'
+  OR email ILIKE '%' || $1::text || '%'
+)
+AND ($2::role_enum IS NULL OR role = $2::role_enum)
+AND ($3::boolean IS NULL OR is_active = $3::boolean)
+`
+
+type CountUsersParams struct {
+	Q        *string   `json:"q"`
+	Role     *RoleEnum `json:"role"`
+	IsActive *bool     `json:"is_active"`
+}
+
+func (q *Queries) CountUsers(ctx context.Context, arg CountUsersParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countUsers, arg.Q, arg.Role, arg.IsActive)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const createUser = `-- name: CreateUser :one
+INSERT INTO users (id, nama, email, role, no_hp, nama_bank, no_rekening)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+RETURNING id, nama, email, role, foto, is_active
+`
+
+type CreateUserParams struct {
+	ID         uuid.UUID `json:"id"`
+	Nama       string    `json:"nama"`
+	Email      string    `json:"email"`
+	Role       RoleEnum  `json:"role"`
+	NoHp       *string   `json:"no_hp"`
+	NamaBank   *string   `json:"nama_bank"`
+	NoRekening *string   `json:"no_rekening"`
+}
+
+type CreateUserRow struct {
+	ID       uuid.UUID `json:"id"`
+	Nama     string    `json:"nama"`
+	Email    string    `json:"email"`
+	Role     RoleEnum  `json:"role"`
+	Foto     *string   `json:"foto"`
+	IsActive bool      `json:"is_active"`
+}
+
+func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (CreateUserRow, error) {
+	row := q.db.QueryRow(ctx, createUser,
+		arg.ID,
+		arg.Nama,
+		arg.Email,
+		arg.Role,
+		arg.NoHp,
+		arg.NamaBank,
+		arg.NoRekening,
+	)
+	var i CreateUserRow
+	err := row.Scan(
+		&i.ID,
+		&i.Nama,
+		&i.Email,
+		&i.Role,
+		&i.Foto,
+		&i.IsActive,
+	)
+	return i, err
+}
+
 const getUserIdentityByEmail = `-- name: GetUserIdentityByEmail :one
 SELECT id, nama, password AS password_hash, google_id, role, is_active FROM users WHERE LOWER(email) = LOWER($1)
 `
@@ -142,6 +214,70 @@ func (q *Queries) LinkGoogleID(ctx context.Context, arg LinkGoogleIDParams) (int
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const listUsers = `-- name: ListUsers :many
+SELECT id, nama, email, role, foto, is_active
+FROM users
+WHERE (
+  $1::text IS NULL
+  OR nama  ILIKE '%' || $1::text || '%'
+  OR email ILIKE '%' || $1::text || '%'
+)
+AND ($2::role_enum IS NULL OR role = $2::role_enum)
+AND ($3::boolean IS NULL OR is_active = $3::boolean)
+ORDER BY role, nama, id
+LIMIT $5 OFFSET $4
+`
+
+type ListUsersParams struct {
+	Q        *string   `json:"q"`
+	Role     *RoleEnum `json:"role"`
+	IsActive *bool     `json:"is_active"`
+	Off      int32     `json:"off"`
+	Lim      int32     `json:"lim"`
+}
+
+type ListUsersRow struct {
+	ID       uuid.UUID `json:"id"`
+	Nama     string    `json:"nama"`
+	Email    string    `json:"email"`
+	Role     RoleEnum  `json:"role"`
+	Foto     *string   `json:"foto"`
+	IsActive bool      `json:"is_active"`
+}
+
+func (q *Queries) ListUsers(ctx context.Context, arg ListUsersParams) ([]ListUsersRow, error) {
+	rows, err := q.db.Query(ctx, listUsers,
+		arg.Q,
+		arg.Role,
+		arg.IsActive,
+		arg.Off,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUsersRow{}
+	for rows.Next() {
+		var i ListUsersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Nama,
+			&i.Email,
+			&i.Role,
+			&i.Foto,
+			&i.IsActive,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const setWebSession = `-- name: SetWebSession :exec
