@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/shopspring/decimal"
 )
 
 const countSiswa = `-- name: CountSiswa :one
@@ -112,6 +113,73 @@ func (q *Queries) CreateSiswa(ctx context.Context, arg CreateSiswaParams) (Creat
 	return i, err
 }
 
+const createTarifSiswa = `-- name: CreateTarifSiswa :one
+WITH t AS (
+    INSERT INTO tarif_siswa (id, siswa_id, jenjang_id, mapel_id, tarif, catatan)
+    VALUES ($1, $2, $3, $4, $5, $6)
+    RETURNING id, siswa_id, jenjang_id, mapel_id, tarif, catatan
+)
+SELECT t.id, t.siswa_id, t.jenjang_id, j.nama_jenjang, t.mapel_id, m.nama_mapel, t.tarif, t.catatan
+FROM t
+JOIN jenjang j ON j.id = t.jenjang_id
+JOIN mapel m ON m.id = t.mapel_id
+`
+
+type CreateTarifSiswaParams struct {
+	ID        uuid.UUID       `json:"id"`
+	SiswaID   uuid.UUID       `json:"siswa_id"`
+	JenjangID int64           `json:"jenjang_id"`
+	MapelID   int64           `json:"mapel_id"`
+	Tarif     decimal.Decimal `json:"tarif"`
+	Catatan   *string         `json:"catatan"`
+}
+
+type CreateTarifSiswaRow struct {
+	ID          uuid.UUID       `json:"id"`
+	SiswaID     uuid.UUID       `json:"siswa_id"`
+	JenjangID   int64           `json:"jenjang_id"`
+	NamaJenjang string          `json:"nama_jenjang"`
+	MapelID     int64           `json:"mapel_id"`
+	NamaMapel   string          `json:"nama_mapel"`
+	Tarif       decimal.Decimal `json:"tarif"`
+	Catatan     *string         `json:"catatan"`
+}
+
+func (q *Queries) CreateTarifSiswa(ctx context.Context, arg CreateTarifSiswaParams) (CreateTarifSiswaRow, error) {
+	row := q.db.QueryRow(ctx, createTarifSiswa,
+		arg.ID,
+		arg.SiswaID,
+		arg.JenjangID,
+		arg.MapelID,
+		arg.Tarif,
+		arg.Catatan,
+	)
+	var i CreateTarifSiswaRow
+	err := row.Scan(
+		&i.ID,
+		&i.SiswaID,
+		&i.JenjangID,
+		&i.NamaJenjang,
+		&i.MapelID,
+		&i.NamaMapel,
+		&i.Tarif,
+		&i.Catatan,
+	)
+	return i, err
+}
+
+const deleteTarifSiswa = `-- name: DeleteTarifSiswa :execrows
+DELETE FROM tarif_siswa WHERE id = $1
+`
+
+func (q *Queries) DeleteTarifSiswa(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteTarifSiswa, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getRentangKelasJenjang = `-- name: GetRentangKelasJenjang :one
 SELECT nama_jenjang, kelas_min, kelas_max FROM jenjang WHERE id = $1 FOR SHARE
 `
@@ -174,6 +242,22 @@ func (q *Queries) GetSiswa(ctx context.Context, id uuid.UUID) (GetSiswaRow, erro
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
+	return i, err
+}
+
+const getSiswaUntukTarif = `-- name: GetSiswaUntukTarif :one
+SELECT jenjang_id, is_active FROM siswa WHERE id = $1 FOR SHARE
+`
+
+type GetSiswaUntukTarifRow struct {
+	JenjangID int64 `json:"jenjang_id"`
+	IsActive  bool  `json:"is_active"`
+}
+
+func (q *Queries) GetSiswaUntukTarif(ctx context.Context, id uuid.UUID) (GetSiswaUntukTarifRow, error) {
+	row := q.db.QueryRow(ctx, getSiswaUntukTarif, id)
+	var i GetSiswaUntukTarifRow
+	err := row.Scan(&i.JenjangID, &i.IsActive)
 	return i, err
 }
 
@@ -267,6 +351,53 @@ func (q *Queries) ListSiswa(ctx context.Context, arg ListSiswaParams) ([]ListSis
 	return items, nil
 }
 
+const listTarifSiswa = `-- name: ListTarifSiswa :many
+SELECT t.id, t.jenjang_id, j.nama_jenjang, t.mapel_id, m.nama_mapel, t.tarif, t.catatan
+FROM tarif_siswa t
+JOIN jenjang j ON j.id = t.jenjang_id
+JOIN mapel m ON m.id = t.mapel_id
+WHERE t.siswa_id = $1
+ORDER BY j.urutan, LOWER(m.nama_mapel), t.id
+`
+
+type ListTarifSiswaRow struct {
+	ID          uuid.UUID       `json:"id"`
+	JenjangID   int64           `json:"jenjang_id"`
+	NamaJenjang string          `json:"nama_jenjang"`
+	MapelID     int64           `json:"mapel_id"`
+	NamaMapel   string          `json:"nama_mapel"`
+	Tarif       decimal.Decimal `json:"tarif"`
+	Catatan     *string         `json:"catatan"`
+}
+
+func (q *Queries) ListTarifSiswa(ctx context.Context, siswaID uuid.UUID) ([]ListTarifSiswaRow, error) {
+	rows, err := q.db.Query(ctx, listTarifSiswa, siswaID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTarifSiswaRow{}
+	for rows.Next() {
+		var i ListTarifSiswaRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.JenjangID,
+			&i.NamaJenjang,
+			&i.MapelID,
+			&i.NamaMapel,
+			&i.Tarif,
+			&i.Catatan,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const ringkasanSiswa = `-- name: RingkasanSiswa :one
 SELECT
     COUNT(*) AS total_siswa,
@@ -285,5 +416,71 @@ func (q *Queries) RingkasanSiswa(ctx context.Context) (RingkasanSiswaRow, error)
 	row := q.db.QueryRow(ctx, ringkasanSiswa)
 	var i RingkasanSiswaRow
 	err := row.Scan(&i.TotalSiswa, &i.TotalSiswaAktif, &i.TotalSekolah)
+	return i, err
+}
+
+const siswaAda = `-- name: SiswaAda :one
+SELECT EXISTS (SELECT 1 FROM siswa WHERE id = $1)
+`
+
+func (q *Queries) SiswaAda(ctx context.Context, id uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, siswaAda, id)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const updateTarifSiswa = `-- name: UpdateTarifSiswa :one
+WITH t AS (
+    UPDATE tarif_siswa ts SET
+        tarif = CASE WHEN $1::boolean THEN $2::numeric ELSE ts.tarif END,
+        catatan = CASE WHEN $3::boolean THEN $4::varchar ELSE ts.catatan END
+    WHERE ts.id = $5::uuid
+    RETURNING ts.id, ts.siswa_id, ts.jenjang_id, ts.mapel_id, ts.tarif, ts.catatan
+)
+SELECT t.id, t.siswa_id, t.jenjang_id, j.nama_jenjang, t.mapel_id, m.nama_mapel, t.tarif, t.catatan
+FROM t
+JOIN jenjang j ON j.id = t.jenjang_id
+JOIN mapel m ON m.id = t.mapel_id
+`
+
+type UpdateTarifSiswaParams struct {
+	SetTarif   bool            `json:"set_tarif"`
+	Tarif      decimal.Decimal `json:"tarif"`
+	SetCatatan bool            `json:"set_catatan"`
+	Catatan    *string         `json:"catatan"`
+	ID         uuid.UUID       `json:"id"`
+}
+
+type UpdateTarifSiswaRow struct {
+	ID          uuid.UUID       `json:"id"`
+	SiswaID     uuid.UUID       `json:"siswa_id"`
+	JenjangID   int64           `json:"jenjang_id"`
+	NamaJenjang string          `json:"nama_jenjang"`
+	MapelID     int64           `json:"mapel_id"`
+	NamaMapel   string          `json:"nama_mapel"`
+	Tarif       decimal.Decimal `json:"tarif"`
+	Catatan     *string         `json:"catatan"`
+}
+
+func (q *Queries) UpdateTarifSiswa(ctx context.Context, arg UpdateTarifSiswaParams) (UpdateTarifSiswaRow, error) {
+	row := q.db.QueryRow(ctx, updateTarifSiswa,
+		arg.SetTarif,
+		arg.Tarif,
+		arg.SetCatatan,
+		arg.Catatan,
+		arg.ID,
+	)
+	var i UpdateTarifSiswaRow
+	err := row.Scan(
+		&i.ID,
+		&i.SiswaID,
+		&i.JenjangID,
+		&i.NamaJenjang,
+		&i.MapelID,
+		&i.NamaMapel,
+		&i.Tarif,
+		&i.Catatan,
+	)
 	return i, err
 }

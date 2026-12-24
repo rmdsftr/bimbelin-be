@@ -6,13 +6,21 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 
+	"bimbelin/internal/platform/optional"
 	"bimbelin/internal/platform/pagination"
 )
 
 var ErrNISNSudahTerdaftar = errors.New("nisn sudah terdaftar")
 var ErrJenjangTidakDitemukan = errors.New("jenjang tidak ditemukan")
 var ErrSiswaTidakDitemukan = errors.New("siswa tidak ditemukan")
+var ErrSiswaNonaktif = errors.New("siswa nonaktif")
+var ErrMapelTidakDitemukan = errors.New("mapel tidak ditemukan")
+var ErrMapelNonaktif = errors.New("mapel nonaktif")
+var ErrJenjangTidakSesuai = errors.New("jenjang tidak sesuai dengan jenjang siswa")
+var ErrTarifSudahAda = errors.New("tarif siswa sudah ada")
+var ErrTarifTidakDitemukan = errors.New("tarif siswa tidak ditemukan")
 
 type KelasDiLuarRentang struct {
 	NamaJenjang string
@@ -95,4 +103,54 @@ type RingkasanSiswa struct {
 	TotalSiswa      int64 `json:"total_siswa"`
 	TotalSiswaAktif int64 `json:"total_siswa_aktif"`
 	TotalSekolah    int64 `json:"total_sekolah"`
+}
+
+type CreateTarifRequest struct {
+	SiswaID   string           `json:"siswa_id"`
+	JenjangID int64            `json:"jenjang_id"`
+	MapelID   int64            `json:"mapel_id"`
+	Tarif     *decimal.Decimal `json:"tarif"`
+	Catatan   string           `json:"catatan"`
+}
+
+type NewTarif struct {
+	SiswaID   uuid.UUID
+	JenjangID int64
+	MapelID   int64
+	Tarif     decimal.Decimal
+	Catatan   *string
+}
+
+type TarifSiswa struct {
+	ID          uuid.UUID       `json:"id"`
+	SiswaID     uuid.UUID       `json:"siswa_id"`
+	JenjangID   int64           `json:"jenjang_id"`
+	NamaJenjang string          `json:"nama_jenjang"`
+	MapelID     int64           `json:"mapel_id"`
+	NamaMapel   string          `json:"nama_mapel"`
+	Tarif       decimal.Decimal `json:"tarif"`
+	Catatan     *string         `json:"catatan"`
+}
+
+type TarifSiswaItem struct {
+	ID          uuid.UUID       `json:"id"`
+	JenjangID   int64           `json:"jenjang_id"`
+	NamaJenjang string          `json:"nama_jenjang"`
+	MapelID     int64           `json:"mapel_id"`
+	NamaMapel   string          `json:"nama_mapel"`
+	Tarif       decimal.Decimal `json:"tarif"`
+	Catatan     *string         `json:"catatan"`
+}
+
+type UpdateTarifRequest struct {
+	Tarif   optional.Value[decimal.Decimal] `json:"tarif"`
+	Catatan optional.Value[string]          `json:"catatan"`
+}
+
+type UpdateTarif struct {
+	ID         uuid.UUID
+	SetTarif   bool
+	Tarif      decimal.Decimal
+	SetCatatan bool
+	Catatan    *string
 }

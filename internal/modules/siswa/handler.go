@@ -16,6 +16,10 @@ type service interface {
 	GetListSiswa(ctx context.Context, p ListSiswaParams) ([]SiswaListItem, int64, error)
 	GetSiswa(ctx context.Context, id uuid.UUID) (Siswa, error)
 	GetRingkasan(ctx context.Context) (RingkasanSiswa, error)
+	CreateTarif(ctx context.Context, body CreateTarifRequest) (TarifSiswa, error)
+	ListTarif(ctx context.Context, siswaID uuid.UUID) ([]TarifSiswaItem, error)
+	UpdateTarif(ctx context.Context, id uuid.UUID, body UpdateTarifRequest) (TarifSiswa, error)
+	DeleteTarif(ctx context.Context, id uuid.UUID) error
 }
 
 type Handler struct {
@@ -100,4 +104,73 @@ func (h *Handler) RingkasanSiswa(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httpx.WriteResponse(w, http.StatusOK, "Ringkasan siswa berhasil diambil", data)
+}
+
+func (h *Handler) CreateTarif(w http.ResponseWriter, r *http.Request) {
+	var body CreateTarifRequest
+	if err := httpx.BindBody(w, r, &body); err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	t, err := h.svc.CreateTarif(r.Context(), body)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	httpx.WriteResponse(w, http.StatusCreated, "Tarif siswa berhasil ditambahkan", t)
+}
+
+func (h *Handler) ListTarif(w http.ResponseWriter, r *http.Request) {
+	siswaID, err := uuid.Parse(r.PathValue("siswa_id"))
+	if err != nil {
+		httpx.WriteError(w, r, httpx.BadRequest("Path siswa_id tidak valid", err))
+		return
+	}
+
+	list, err := h.svc.ListTarif(r.Context(), siswaID)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	httpx.WriteResponse(w, http.StatusOK, "List tarif siswa berhasil diambil", list)
+}
+
+func (h *Handler) UpdateTarif(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		httpx.WriteError(w, r, httpx.BadRequest("Path id tidak valid", err))
+		return
+	}
+
+	var body UpdateTarifRequest
+	if err := httpx.BindBody(w, r, &body); err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	t, err := h.svc.UpdateTarif(r.Context(), id, body)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	httpx.WriteResponse(w, http.StatusOK, "Tarif siswa berhasil diubah", t)
+}
+
+func (h *Handler) DeleteTarif(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		httpx.WriteError(w, r, httpx.BadRequest("Path id tidak valid", err))
+		return
+	}
+
+	if err := h.svc.DeleteTarif(r.Context(), id); err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	httpx.WriteResponse(w, http.StatusOK, "Tarif siswa berhasil dihapus", nil)
 }

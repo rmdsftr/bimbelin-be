@@ -263,7 +263,7 @@ type Penilaian struct {
 
 type Pertemuan struct {
 	ID          uuid.UUID           `json:"id"`
-	MateriID    int64               `json:"materi_id"`
+	MapelID     int64               `json:"mapel_id"`
 	Tanggal     pgtype.Date         `json:"tanggal"`
 	JamMulai    pgtype.Time         `json:"jam_mulai"`
 	DurasiMenit int16               `json:"durasi_menit"`
@@ -273,6 +273,13 @@ type Pertemuan struct {
 	CreatedBy   *uuid.UUID          `json:"created_by"`
 	CreatedAt   pgtype.Timestamptz  `json:"created_at"`
 	UpdatedAt   pgtype.Timestamptz  `json:"updated_at"`
+}
+
+type PertemuanMateri struct {
+	PertemuanID uuid.UUID `json:"pertemuan_id"`
+	MateriID    int64     `json:"materi_id"`
+	MapelID     int64     `json:"mapel_id"`
+	Urutan      int16     `json:"urutan"`
 }
 
 type PertemuanSiswa struct {

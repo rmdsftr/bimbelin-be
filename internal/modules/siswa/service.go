@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 
 	"bimbelin/internal/platform/httpx"
 )
@@ -20,6 +21,10 @@ type repository interface {
 	GetListSiswa(ctx context.Context, f SiswaFilter) ([]SiswaListItem, int64, error)
 	GetSiswa(ctx context.Context, id uuid.UUID) (Siswa, error)
 	GetRingkasan(ctx context.Context) (RingkasanSiswa, error)
+	CreateTarif(ctx context.Context, t NewTarif) (TarifSiswa, error)
+	ListTarif(ctx context.Context, siswaID uuid.UUID) ([]TarifSiswaItem, error)
+	UpdateTarif(ctx context.Context, t UpdateTarif) (TarifSiswa, error)
+	DeleteTarif(ctx context.Context, id uuid.UUID) error
 }
 
 type Service struct {
@@ -35,6 +40,7 @@ func NewService(repo repository) *Service {
 var (
 	polaNISN = regexp.MustCompile(`^[0-9]{10}$`)
 	polaNoHp = regexp.MustCompile(`^\+?[0-9]+$`)
+	maxTarif = decimal.New(1, 16)
 )
 
 func (s *Service) CreateSiswa(ctx context.Context, body CreateSiswaRequest) (Siswa, error) {
@@ -85,6 +91,152 @@ func (s *Service) GetSiswa(ctx context.Context, id uuid.UUID) (Siswa, error) {
 
 func (s *Service) GetRingkasan(ctx context.Context) (RingkasanSiswa, error) {
 	return s.repo.GetRingkasan(ctx)
+}
+
+func (s *Service) CreateTarif(ctx context.Context, body CreateTarifRequest) (TarifSiswa, error) {
+	t, err := validasiTarifBaru(body)
+	if err != nil {
+		return TarifSiswa{}, err
+	}
+
+	created, err := s.repo.CreateTarif(ctx, t)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrSiswaTidakDitemukan):
+			return TarifSiswa{}, httpx.BadRequest("Siswa tidak ditemukan", err)
+		case errors.Is(err, ErrSiswaNonaktif):
+			return TarifSiswa{}, httpx.BadRequest("Siswa sudah nonaktif", err)
+		case errors.Is(err, ErrMapelTidakDitemukan):
+			return TarifSiswa{}, httpx.BadRequest("Mapel tidak ditemukan", err)
+		case errors.Is(err, ErrMapelNonaktif):
+			return TarifSiswa{}, httpx.BadRequest("Mapel sudah nonaktif", err)
+		case errors.Is(err, ErrJenjangTidakSesuai):
+			return TarifSiswa{}, httpx.BadRequest("Jenjang tidak sesuai dengan jenjang siswa", err)
+		case errors.Is(err, ErrJenjangTidakDitemukan):
+			return TarifSiswa{}, httpx.BadRequest("Jenjang tidak ditemukan", err)
+		case errors.Is(err, ErrTarifSudahAda):
+			return TarifSiswa{}, httpx.Conflict("Tarif siswa untuk mapel ini sudah ada", err)
+		}
+		return TarifSiswa{}, err
+	}
+	return created, nil
+}
+
+func (s *Service) ListTarif(ctx context.Context, siswaID uuid.UUID) ([]TarifSiswaItem, error) {
+	list, err := s.repo.ListTarif(ctx, siswaID)
+	if errors.Is(err, ErrSiswaTidakDitemukan) {
+		return nil, httpx.NotFound("Siswa tidak ditemukan", err)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return list, nil
+}
+
+func (s *Service) UpdateTarif(ctx context.Context, id uuid.UUID, body UpdateTarifRequest) (TarifSiswa, error) {
+	t, err := validasiUpdateTarif(id, body)
+	if err != nil {
+		return TarifSiswa{}, err
+	}
+
+	updated, err := s.repo.UpdateTarif(ctx, t)
+	if errors.Is(err, ErrTarifTidakDitemukan) {
+		return TarifSiswa{}, httpx.NotFound("Tarif siswa tidak ditemukan", err)
+	}
+	if err != nil {
+		return TarifSiswa{}, err
+	}
+	return updated, nil
+}
+
+func (s *Service) DeleteTarif(ctx context.Context, id uuid.UUID) error {
+	err := s.repo.DeleteTarif(ctx, id)
+	if errors.Is(err, ErrTarifTidakDitemukan) {
+		return httpx.NotFound("Tarif siswa tidak ditemukan", err)
+	}
+	return err
+}
+
+func validasiUpdateTarif(id uuid.UUID, body UpdateTarifRequest) (UpdateTarif, error) {
+	if !body.Tarif.Set && !body.Catatan.Set {
+		return UpdateTarif{}, httpx.BadRequest("Tidak ada data yang diubah", nil)
+	}
+
+	t := UpdateTarif{ID: id}
+
+	if body.Tarif.Set {
+		if body.Tarif.Null {
+			return UpdateTarif{}, httpx.BadRequest("Tarif tidak boleh kosong", nil)
+		}
+		if err := validasiTarif(body.Tarif.V); err != nil {
+			return UpdateTarif{}, err
+		}
+		t.SetTarif = true
+		t.Tarif = body.Tarif.V
+	}
+
+	if body.Catatan.Set {
+		t.SetCatatan = true
+		if !body.Catatan.Null {
+			t.Catatan = opsional(body.Catatan.V)
+		}
+		if t.Catatan != nil && utf8.RuneCountInString(*t.Catatan) > 255 {
+			return UpdateTarif{}, httpx.BadRequest("Catatan maksimal 255 karakter", nil)
+		}
+	}
+
+	return t, nil
+}
+
+func validasiTarifBaru(body CreateTarifRequest) (NewTarif, error) {
+	idStr := strings.TrimSpace(body.SiswaID)
+	if idStr == "" {
+		return NewTarif{}, httpx.BadRequest("Siswa wajib dipilih", nil)
+	}
+	siswaID, err := uuid.Parse(idStr)
+	if err != nil {
+		return NewTarif{}, httpx.BadRequest("siswa_id tidak valid", err)
+	}
+
+	if body.JenjangID < 1 {
+		return NewTarif{}, httpx.BadRequest("Jenjang wajib dipilih", nil)
+	}
+	if body.MapelID < 1 {
+		return NewTarif{}, httpx.BadRequest("Mapel wajib dipilih", nil)
+	}
+
+	if body.Tarif == nil {
+		return NewTarif{}, httpx.BadRequest("Tarif wajib diisi", nil)
+	}
+	if err := validasiTarif(*body.Tarif); err != nil {
+		return NewTarif{}, err
+	}
+
+	catatan := opsional(body.Catatan)
+	if catatan != nil && utf8.RuneCountInString(*catatan) > 255 {
+		return NewTarif{}, httpx.BadRequest("Catatan maksimal 255 karakter", nil)
+	}
+
+	return NewTarif{
+		SiswaID:   siswaID,
+		JenjangID: body.JenjangID,
+		MapelID:   body.MapelID,
+		Tarif:     *body.Tarif,
+		Catatan:   catatan,
+	}, nil
+}
+
+func validasiTarif(tarif decimal.Decimal) error {
+	if tarif.IsNegative() {
+		return httpx.BadRequest("Tarif tidak boleh negatif", nil)
+	}
+	if !tarif.Equal(tarif.Round(2)) {
+		return httpx.BadRequest("Tarif maksimal 2 angka di belakang koma", nil)
+	}
+	if tarif.GreaterThanOrEqual(maxTarif) {
+		return httpx.BadRequest("Tarif melebihi batas maksimal", nil)
+	}
+	return nil
 }
 
 func buildFilter(p ListSiswaParams) (SiswaFilter, error) {

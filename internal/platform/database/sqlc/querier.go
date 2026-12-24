@@ -17,6 +17,7 @@ type Querier interface {
 	ClearWebSession(ctx context.Context, arg ClearWebSessionParams) error
 	CountJenjang(ctx context.Context) (int64, error)
 	CountMapel(ctx context.Context, isActive *bool) (int64, error)
+	CountMapelTutor(ctx context.Context, arg CountMapelTutorParams) (int64, error)
 	CountMateri(ctx context.Context, arg CountMateriParams) (int64, error)
 	CountSiswa(ctx context.Context, arg CountSiswaParams) (int64, error)
 	CountUsers(ctx context.Context, arg CountUsersParams) (int64, error)
@@ -24,29 +25,37 @@ type Querier interface {
 	CreateMapel(ctx context.Context, namaMapel string) error
 	CreateMateri(ctx context.Context, arg CreateMateriParams) (int64, error)
 	CreateSiswa(ctx context.Context, arg CreateSiswaParams) (CreateSiswaRow, error)
+	CreateTarifSiswa(ctx context.Context, arg CreateTarifSiswaParams) (CreateTarifSiswaRow, error)
 	CreateTujuanMateri(ctx context.Context, arg CreateTujuanMateriParams) error
 	CreateUser(ctx context.Context, arg CreateUserParams) (CreateUserRow, error)
 	DeleteJenjang(ctx context.Context, id int64) (int64, error)
 	DeleteMapel(ctx context.Context, id int64) error
 	DeleteMateri(ctx context.Context, id int64) error
+	DeleteTarifSiswa(ctx context.Context, id uuid.UUID) (int64, error)
 	DeleteTujuanSelain(ctx context.Context, arg DeleteTujuanSelainParams) error
 	GetMapelByNama(ctx context.Context, nama string) (Mapel, error)
 	GetMapelMateri(ctx context.Context, id int64) (bool, error)
 	GetMateriUntukHapus(ctx context.Context, id int64) (GetMateriUntukHapusRow, error)
 	GetRentangKelasJenjang(ctx context.Context, id int64) (GetRentangKelasJenjangRow, error)
 	GetSiswa(ctx context.Context, id uuid.UUID) (GetSiswaRow, error)
+	GetSiswaUntukTarif(ctx context.Context, id uuid.UUID) (GetSiswaUntukTarifRow, error)
 	GetUserIdentityByEmail(ctx context.Context, email string) (GetUserIdentityByEmailRow, error)
 	GetUserIdentityByGoogleID(ctx context.Context, googleID *string) (GetUserIdentityByGoogleIDRow, error)
 	GetUserPayload(ctx context.Context, id uuid.UUID) (GetUserPayloadRow, error)
 	GetUserProfile(ctx context.Context, id uuid.UUID) (GetUserProfileRow, error)
+	HapusTutorMapel(ctx context.Context, arg HapusTutorMapelParams) (int64, error)
 	InsertTujuanMateri(ctx context.Context, arg InsertTujuanMateriParams) error
 	LinkGoogleID(ctx context.Context, arg LinkGoogleIDParams) (int64, error)
 	ListJenjang(ctx context.Context, arg ListJenjangParams) ([]Jenjang, error)
 	ListMapel(ctx context.Context, arg ListMapelParams) ([]ListMapelRow, error)
+	ListMapelTutor(ctx context.Context, arg ListMapelTutorParams) ([]Mapel, error)
 	ListMateri(ctx context.Context, arg ListMateriParams) ([]ListMateriRow, error)
 	ListMateriIDByMapelJenjang(ctx context.Context, arg ListMateriIDByMapelJenjangParams) ([]int64, error)
+	ListPengajarAktifByIDs(ctx context.Context, ids []uuid.UUID) ([]uuid.UUID, error)
+	ListPengajarByMapel(ctx context.Context, mapelIds []int64) ([]ListPengajarByMapelRow, error)
 	ListSekolah(ctx context.Context, search *string) ([]string, error)
 	ListSiswa(ctx context.Context, arg ListSiswaParams) ([]ListSiswaRow, error)
+	ListTarifSiswa(ctx context.Context, siswaID uuid.UUID) ([]ListTarifSiswaRow, error)
 	ListTujuanByMateri(ctx context.Context, materiIds []int64) ([]TujuanMateri, error)
 	ListTujuanIDByMateri(ctx context.Context, materiID int64) ([]int64, error)
 	ListUsers(ctx context.Context, arg ListUsersParams) ([]ListUsersRow, error)
@@ -61,10 +70,13 @@ type Querier interface {
 	RingkasanSiswa(ctx context.Context) (RingkasanSiswaRow, error)
 	RingkasanUsers(ctx context.Context) (RingkasanUsersRow, error)
 	SetWebSession(ctx context.Context, arg SetWebSessionParams) error
+	SiswaAda(ctx context.Context, id uuid.UUID) (bool, error)
 	SiswaDiLuarRentang(ctx context.Context, arg SiswaDiLuarRentangParams) (bool, error)
+	TambahTutorMapel(ctx context.Context, arg TambahTutorMapelParams) (int64, error)
 	UpdateJenjang(ctx context.Context, arg UpdateJenjangParams) (int64, error)
 	UpdateMapel(ctx context.Context, arg UpdateMapelParams) (int64, error)
 	UpdateMateri(ctx context.Context, arg UpdateMateriParams) error
+	UpdateTarifSiswa(ctx context.Context, arg UpdateTarifSiswaParams) (UpdateTarifSiswaRow, error)
 	UpdateTujuanMateri(ctx context.Context, arg UpdateTujuanMateriParams) error
 	UpdateUrutanJenjang(ctx context.Context, ids []int64) (int64, error)
 	UpdateUrutanMateri(ctx context.Context, arg UpdateUrutanMateriParams) (int64, error)

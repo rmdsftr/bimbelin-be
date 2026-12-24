@@ -1,0 +1,120 @@
+package tutoring
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/google/uuid"
+
+	"bimbelin/internal/platform/httpx"
+)
+
+type repository interface {
+	TambahTutorMapel(ctx context.Context, mapelID int64, ids []uuid.UUID) (int64, error)
+	GetListTutorMapel(ctx context.Context, f TutorMapelFilter) ([]MapelTutor, int64, error)
+	HapusTutorMapel(ctx context.Context, mapelID int64, userID uuid.UUID) error
+}
+
+type Service struct {
+	repo repository
+}
+
+func NewService(repo repository) *Service {
+	return &Service{
+		repo: repo,
+	}
+}
+
+func (s *Service) TambahTutorMapel(ctx context.Context, body TambahTutorMapelRequest) (HasilTambahTutor, error) {
+	if body.MapelID < 1 {
+		return HasilTambahTutor{}, httpx.BadRequest("Mapel wajib dipilih", nil)
+	}
+	if len(body.UserIDs) < 1 {
+		return HasilTambahTutor{}, httpx.BadRequest("Daftar pengajar tidak boleh kosong", nil)
+	}
+	if len(body.UserIDs) > 100 {
+		return HasilTambahTutor{}, httpx.BadRequest("Maksimal 100 pengajar sekali tambah", nil)
+	}
+
+	ids := make([]uuid.UUID, 0, len(body.UserIDs))
+	seen := make(map[uuid.UUID]struct{}, len(body.UserIDs))
+	for i, raw := range body.UserIDs {
+		id, err := uuid.Parse(strings.TrimSpace(raw))
+		if err != nil {
+			return HasilTambahTutor{}, httpx.BadRequest(fmt.Sprintf("Id pengajar ke-%d tidak valid", i+1), err)
+		}
+		if _, ok := seen[id]; ok {
+			return HasilTambahTutor{}, httpx.BadRequest(fmt.Sprintf("Pengajar dengan id %s dikirim lebih dari sekali", id), nil)
+		}
+		seen[id] = struct{}{}
+		ids = append(ids, id)
+	}
+
+	ditambahkan, err := s.repo.TambahTutorMapel(ctx, body.MapelID, ids)
+	if err != nil {
+		var tidakValid *PengajarTidakValid
+		switch {
+		case errors.As(err, &tidakValid):
+			return HasilTambahTutor{}, httpx.BadRequest(fmt.Sprintf("Akun dengan id %s tidak ditemukan atau nonaktif", tidakValid.ID), err)
+		case errors.Is(err, ErrMapelTidakDitemukan):
+			return HasilTambahTutor{}, httpx.BadRequest("Mapel tidak ditemukan", err)
+		case errors.Is(err, ErrMapelNonaktif):
+			return HasilTambahTutor{}, httpx.BadRequest("Mapel sudah nonaktif", err)
+		}
+		return HasilTambahTutor{}, err
+	}
+
+	return HasilTambahTutor{
+		Ditambahkan:    ditambahkan,
+		SudahTerdaftar: int64(len(ids)) - ditambahkan,
+	}, nil
+}
+
+func (s *Service) GetListTutorMapel(ctx context.Context, p ListTutorMapelParams) ([]MapelTutor, int64, error) {
+	f, err := buildFilter(p)
+	if err != nil {
+		return nil, 0, err
+	}
+	return s.repo.GetListTutorMapel(ctx, f)
+}
+
+func (s *Service) HapusTutorMapel(ctx context.Context, mapelID int64, userID uuid.UUID) error {
+	err := s.repo.HapusTutorMapel(ctx, mapelID, userID)
+	if errors.Is(err, ErrPengajarTidakTerdaftar) {
+		return httpx.NotFound("Pengajar tidak terdaftar di mapel ini", err)
+	}
+	return err
+}
+
+func buildFilter(p ListTutorMapelParams) (TutorMapelFilter, error) {
+	f := TutorMapelFilter{Paging: p.Paging}
+
+	if search := strings.TrimSpace(p.Search); search != "" {
+		f.Search = &search
+	}
+
+	switch strings.TrimSpace(p.Status) {
+	case "":
+	case "aktif", "nonaktif":
+		active := strings.TrimSpace(p.Status) == "aktif"
+		f.IsActive = &active
+	default:
+		return TutorMapelFilter{}, httpx.BadRequest("Query status harus aktif atau nonaktif", nil)
+	}
+
+	if raw := strings.TrimSpace(p.MapelID); raw != "" {
+		id, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil {
+			return TutorMapelFilter{}, httpx.BadRequest("Query mapel_id harus berupa angka", err)
+		}
+		if id < 1 {
+			return TutorMapelFilter{}, httpx.BadRequest("Query mapel_id tidak valid", nil)
+		}
+		f.MapelID = &id
+	}
+
+	return f, nil
+}

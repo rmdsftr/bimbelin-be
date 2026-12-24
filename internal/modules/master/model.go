@@ -70,6 +70,7 @@ type Mapel struct {
 	NamaMapel   string `json:"nama_mapel"`
 	IsActive    bool   `json:"is_active"`
 	TotalMateri int64  `json:"total_materi"`
+	TotalTutor  int64  `json:"total_tutor"`
 }
 
 type CreateMateri struct {

@@ -3,7 +3,7 @@ CREATE TYPE status_pertemuan_enum AS ENUM ('terjadwal', 'selesai', 'batal');
 
 CREATE TABLE pertemuan (
     id           UUID PRIMARY KEY,                 
-    materi_id    BIGINT NOT NULL REFERENCES materi(id) ON DELETE RESTRICT,
+    mapel_id     BIGINT NOT NULL REFERENCES mapel(id) ON DELETE RESTRICT,
     tanggal      DATE NOT NULL,
     jam_mulai    TIME NOT NULL,
     durasi_menit SMALLINT NOT NULL CHECK (durasi_menit > 0),
@@ -12,12 +12,27 @@ CREATE TABLE pertemuan (
     catatan      TEXT,
     created_by   UUID REFERENCES users(id) ON DELETE RESTRICT,
     created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+    updated_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT pertemuan_id_mapel_key UNIQUE (id, mapel_id)
 );
 CREATE INDEX pertemuan_tanggal_idx ON pertemuan (tanggal);
-CREATE INDEX pertemuan_materi_id_idx ON pertemuan (materi_id);
+CREATE INDEX pertemuan_mapel_id_idx ON pertemuan (mapel_id);
 CREATE TRIGGER pertemuan_set_updated_at BEFORE UPDATE ON pertemuan
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+CREATE TABLE pertemuan_materi (
+    pertemuan_id UUID     NOT NULL,
+    materi_id    BIGINT   NOT NULL,
+    mapel_id     BIGINT   NOT NULL,
+    urutan       SMALLINT NOT NULL,
+    PRIMARY KEY (pertemuan_id, materi_id),
+    CONSTRAINT pertemuan_materi_pertemuan_fkey FOREIGN KEY (pertemuan_id, mapel_id)
+        REFERENCES pertemuan (id, mapel_id) ON DELETE CASCADE,
+    CONSTRAINT pertemuan_materi_materi_fkey FOREIGN KEY (materi_id, mapel_id)
+        REFERENCES materi (id, mapel_id) ON DELETE RESTRICT,
+    UNIQUE (pertemuan_id, urutan)
+);
+CREATE INDEX pertemuan_materi_materi_id_idx ON pertemuan_materi (materi_id);
 
 CREATE TABLE dokumentasi_pertemuan (
     id           UUID PRIMARY KEY,                 
@@ -57,5 +72,6 @@ CREATE INDEX pertemuan_tutor_tutor_id_idx ON pertemuan_tutor (tutor_id);
 DROP TABLE pertemuan_tutor;
 DROP TABLE pertemuan_siswa;
 DROP TABLE dokumentasi_pertemuan;
+DROP TABLE pertemuan_materi;
 DROP TABLE pertemuan;
 DROP TYPE status_pertemuan_enum;

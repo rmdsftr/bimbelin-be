@@ -63,11 +63,12 @@ func (q *Queries) GetMapelByNama(ctx context.Context, nama string) (Mapel, error
 }
 
 const listMapel = `-- name: ListMapel :many
-SELECT m.id, m.nama_mapel, m.is_active, COUNT(mt.id) AS total_materi
+SELECT m.id, m.nama_mapel, m.is_active,
+       (SELECT COUNT(*) FROM materi mt WHERE mt.mapel_id = m.id) AS total_materi,
+       (SELECT COUNT(*) FROM mapel_tutor tm JOIN users u ON u.id = tm.user_id
+        WHERE tm.mapel_id = m.id AND u.is_active) AS total_tutor
 FROM mapel m
-LEFT JOIN materi mt ON mt.mapel_id = m.id
 WHERE ($1::boolean IS NULL OR m.is_active = $1::boolean)
-GROUP BY m.id
 ORDER BY LOWER(m.nama_mapel), m.id
 LIMIT $3 OFFSET $2
 `
@@ -83,6 +84,7 @@ type ListMapelRow struct {
 	NamaMapel   string `json:"nama_mapel"`
 	IsActive    bool   `json:"is_active"`
 	TotalMateri int64  `json:"total_materi"`
+	TotalTutor  int64  `json:"total_tutor"`
 }
 
 func (q *Queries) ListMapel(ctx context.Context, arg ListMapelParams) ([]ListMapelRow, error) {
@@ -99,6 +101,7 @@ func (q *Queries) ListMapel(ctx context.Context, arg ListMapelParams) ([]ListMap
 			&i.NamaMapel,
 			&i.IsActive,
 			&i.TotalMateri,
+			&i.TotalTutor,
 		); err != nil {
 			return nil, err
 		}
@@ -130,6 +133,8 @@ SELECT EXISTS (
     SELECT 1 FROM tarif_siswa ts WHERE ts.mapel_id = $1::bigint
     UNION ALL
     SELECT 1 FROM laporan_siswa ls WHERE ls.mapel_id = $1::bigint
+    UNION ALL
+    SELECT 1 FROM pertemuan p WHERE p.mapel_id = $1::bigint
 ) AS dipakai
 `
 

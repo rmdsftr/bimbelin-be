@@ -241,6 +241,7 @@ func (r *Repository) GetListMapel(ctx context.Context, f MapelFilter) ([]Mapel, 
 			NamaMapel:   d.NamaMapel,
 			IsActive:    d.IsActive,
 			TotalMateri: d.TotalMateri,
+			TotalTutor:  d.TotalTutor,
 		})
 	}
 	return list, total, nil
@@ -646,7 +647,7 @@ func (r *Repository) DeleteMateri(ctx context.Context, id int64) error {
 
 	err = q.DeleteMateri(ctx, id)
 	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == "23503" && pgErr.ConstraintName == "pertemuan_materi_id_fkey" {
+	if errors.As(err, &pgErr) && pgErr.Code == "23503" && pgErr.ConstraintName == "pertemuan_materi_materi_fkey" {
 		return ErrMateriDipakai
 	}
 	if err != nil {

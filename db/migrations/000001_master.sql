@@ -36,7 +36,8 @@ CREATE TABLE materi (
     topik      VARCHAR(150) NOT NULL,
     deskripsi  TEXT,
     urutan     SMALLINT NOT NULL,
-    is_active  BOOLEAN NOT NULL DEFAULT TRUE
+    is_active  BOOLEAN NOT NULL DEFAULT TRUE,
+    CONSTRAINT materi_id_mapel_key UNIQUE (id, mapel_id)
 );
 CREATE UNIQUE INDEX materi_mapel_jenjang_topik_lower_key ON materi (mapel_id, jenjang_id, LOWER(topik));
 CREATE INDEX materi_jenjang_id_idx ON materi (jenjang_id);

@@ -170,3 +170,148 @@ func (r *Repository) GetRingkasan(ctx context.Context) (RingkasanSiswa, error) {
 		TotalSekolah:    row.TotalSekolah,
 	}, nil
 }
+
+func (r *Repository) CreateTarif(ctx context.Context, t NewTarif) (TarifSiswa, error) {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return TarifSiswa{}, fmt.Errorf("mulai transaksi simpan tarif siswa: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	q := r.q.WithTx(tx)
+
+	aktif, err := q.CekMapelAktif(ctx, t.MapelID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return TarifSiswa{}, ErrMapelTidakDitemukan
+	}
+	if err != nil {
+		return TarifSiswa{}, fmt.Errorf("cek mapel: %w", err)
+	}
+	if !aktif {
+		return TarifSiswa{}, ErrMapelNonaktif
+	}
+
+	siswa, err := q.GetSiswaUntukTarif(ctx, t.SiswaID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return TarifSiswa{}, ErrSiswaTidakDitemukan
+	}
+	if err != nil {
+		return TarifSiswa{}, fmt.Errorf("ambil siswa: %w", err)
+	}
+	if !siswa.IsActive {
+		return TarifSiswa{}, ErrSiswaNonaktif
+	}
+	if siswa.JenjangID != t.JenjangID {
+		return TarifSiswa{}, ErrJenjangTidakSesuai
+	}
+
+	row, err := q.CreateTarifSiswa(ctx, sqlc.CreateTarifSiswaParams{
+		ID:        uuid.New(),
+		SiswaID:   t.SiswaID,
+		JenjangID: t.JenjangID,
+		MapelID:   t.MapelID,
+		Tarif:     t.Tarif,
+		Catatan:   t.Catatan,
+	})
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		if pgErr.Code == "23505" && pgErr.ConstraintName == "tarif_siswa_siswa_id_jenjang_id_mapel_id_key" {
+			return TarifSiswa{}, ErrTarifSudahAda
+		}
+		if pgErr.Code == "23503" {
+			switch pgErr.ConstraintName {
+			case "tarif_siswa_siswa_id_fkey":
+				return TarifSiswa{}, ErrSiswaTidakDitemukan
+			case "tarif_siswa_jenjang_id_fkey":
+				return TarifSiswa{}, ErrJenjangTidakDitemukan
+			case "tarif_siswa_mapel_id_fkey":
+				return TarifSiswa{}, ErrMapelTidakDitemukan
+			}
+		}
+	}
+	if err != nil {
+		return TarifSiswa{}, fmt.Errorf("simpan tarif siswa: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return TarifSiswa{}, fmt.Errorf("commit simpan tarif siswa: %w", err)
+	}
+	return TarifSiswa{
+		ID:          row.ID,
+		SiswaID:     row.SiswaID,
+		JenjangID:   row.JenjangID,
+		NamaJenjang: row.NamaJenjang,
+		MapelID:     row.MapelID,
+		NamaMapel:   row.NamaMapel,
+		Tarif:       row.Tarif,
+		Catatan:     row.Catatan,
+	}, nil
+}
+
+func (r *Repository) ListTarif(ctx context.Context, siswaID uuid.UUID) ([]TarifSiswaItem, error) {
+	rows, err := r.q.ListTarifSiswa(ctx, siswaID)
+	if err != nil {
+		return nil, fmt.Errorf("ambil daftar tarif siswa: %w", err)
+	}
+
+	if len(rows) == 0 {
+		ada, err := r.q.SiswaAda(ctx, siswaID)
+		if err != nil {
+			return nil, fmt.Errorf("cek siswa: %w", err)
+		}
+		if !ada {
+			return nil, ErrSiswaTidakDitemukan
+		}
+	}
+
+	list := make([]TarifSiswaItem, 0, len(rows))
+	for _, row := range rows {
+		list = append(list, TarifSiswaItem{
+			ID:          row.ID,
+			JenjangID:   row.JenjangID,
+			NamaJenjang: row.NamaJenjang,
+			MapelID:     row.MapelID,
+			NamaMapel:   row.NamaMapel,
+			Tarif:       row.Tarif,
+			Catatan:     row.Catatan,
+		})
+	}
+	return list, nil
+}
+
+func (r *Repository) UpdateTarif(ctx context.Context, t UpdateTarif) (TarifSiswa, error) {
+	row, err := r.q.UpdateTarifSiswa(ctx, sqlc.UpdateTarifSiswaParams{
+		SetTarif:   t.SetTarif,
+		Tarif:      t.Tarif,
+		SetCatatan: t.SetCatatan,
+		Catatan:    t.Catatan,
+		ID:         t.ID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return TarifSiswa{}, ErrTarifTidakDitemukan
+	}
+	if err != nil {
+		return TarifSiswa{}, fmt.Errorf("ubah tarif siswa: %w", err)
+	}
+	return TarifSiswa{
+		ID:          row.ID,
+		SiswaID:     row.SiswaID,
+		JenjangID:   row.JenjangID,
+		NamaJenjang: row.NamaJenjang,
+		MapelID:     row.MapelID,
+		NamaMapel:   row.NamaMapel,
+		Tarif:       row.Tarif,
+		Catatan:     row.Catatan,
+	}, nil
+}
+
+func (r *Repository) DeleteTarif(ctx context.Context, id uuid.UUID) error {
+	rows, err := r.q.DeleteTarifSiswa(ctx, id)
+	if err != nil {
+		return fmt.Errorf("hapus tarif siswa: %w", err)
+	}
+	if rows == 0 {
+		return ErrTarifTidakDitemukan
+	}
+	return nil
+}

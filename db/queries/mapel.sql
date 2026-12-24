@@ -2,11 +2,12 @@
 INSERT INTO mapel (nama_mapel) VALUES ($1);
 
 -- name: ListMapel :many
-SELECT m.id, m.nama_mapel, m.is_active, COUNT(mt.id) AS total_materi
+SELECT m.id, m.nama_mapel, m.is_active,
+       (SELECT COUNT(*) FROM materi mt WHERE mt.mapel_id = m.id) AS total_materi,
+       (SELECT COUNT(*) FROM mapel_tutor tm JOIN users u ON u.id = tm.user_id
+        WHERE tm.mapel_id = m.id AND u.is_active) AS total_tutor
 FROM mapel m
-LEFT JOIN materi mt ON mt.mapel_id = m.id
 WHERE (sqlc.narg(is_active)::boolean IS NULL OR m.is_active = sqlc.narg(is_active)::boolean)
-GROUP BY m.id
 ORDER BY LOWER(m.nama_mapel), m.id
 LIMIT sqlc.arg(lim) OFFSET sqlc.arg(off);
 
@@ -29,6 +30,8 @@ SELECT EXISTS (
     SELECT 1 FROM tarif_siswa ts WHERE ts.mapel_id = @id::bigint
     UNION ALL
     SELECT 1 FROM laporan_siswa ls WHERE ls.mapel_id = @id::bigint
+    UNION ALL
+    SELECT 1 FROM pertemuan p WHERE p.mapel_id = @id::bigint
 ) AS dipakai;
 
 -- name: DeleteMapel :exec
