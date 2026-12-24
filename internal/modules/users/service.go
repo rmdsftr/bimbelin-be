@@ -20,6 +20,7 @@ type repository interface {
 	GetListUsers(ctx context.Context, f UserFilter) ([]User, error)
 	CountTotalUsers(ctx context.Context, f UserFilter) (int64, error)
 	CreateUser(ctx context.Context, u NewUser) (User, error)
+	GetRingkasan(ctx context.Context) (RingkasanUsers, error)
 }
 
 var (
@@ -184,4 +185,8 @@ func validasiAkunBaru(body CreateUserRequest) (NewUser, error) {
 	}
 
 	return u, nil
+}
+
+func (s *Service) GetRingkasan(ctx context.Context) (RingkasanUsers, error) {
+	return s.repo.GetRingkasan(ctx)
 }

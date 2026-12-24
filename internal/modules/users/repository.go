@@ -136,3 +136,15 @@ func (r *Repository) CreateUser(ctx context.Context, u NewUser) (User, error) {
 		IsActive: row.IsActive,
 	}, nil
 }
+
+func (r *Repository) GetRingkasan(ctx context.Context) (RingkasanUsers, error) {
+	row, err := r.q.RingkasanUsers(ctx)
+	if err != nil {
+		return RingkasanUsers{}, fmt.Errorf("ambil ringkasan akun: %w", err)
+	}
+	return RingkasanUsers{
+		TotalAkun:      row.TotalAkun,
+		TotalTutor:     row.TotalTutor,
+		TotalAkunAktif: row.TotalAkunAktif,
+	}, nil
+}

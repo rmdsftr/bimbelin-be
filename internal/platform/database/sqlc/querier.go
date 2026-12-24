@@ -18,10 +18,12 @@ type Querier interface {
 	CountJenjang(ctx context.Context) (int64, error)
 	CountMapel(ctx context.Context, isActive *bool) (int64, error)
 	CountMateri(ctx context.Context, arg CountMateriParams) (int64, error)
+	CountSiswa(ctx context.Context, arg CountSiswaParams) (int64, error)
 	CountUsers(ctx context.Context, arg CountUsersParams) (int64, error)
 	CreateJenjang(ctx context.Context, arg CreateJenjangParams) error
 	CreateMapel(ctx context.Context, namaMapel string) error
 	CreateMateri(ctx context.Context, arg CreateMateriParams) (int64, error)
+	CreateSiswa(ctx context.Context, arg CreateSiswaParams) (CreateSiswaRow, error)
 	CreateTujuanMateri(ctx context.Context, arg CreateTujuanMateriParams) error
 	CreateUser(ctx context.Context, arg CreateUserParams) (CreateUserRow, error)
 	DeleteJenjang(ctx context.Context, id int64) (int64, error)
@@ -31,6 +33,8 @@ type Querier interface {
 	GetMapelByNama(ctx context.Context, nama string) (Mapel, error)
 	GetMapelMateri(ctx context.Context, id int64) (bool, error)
 	GetMateriUntukHapus(ctx context.Context, id int64) (GetMateriUntukHapusRow, error)
+	GetRentangKelasJenjang(ctx context.Context, id int64) (GetRentangKelasJenjangRow, error)
+	GetSiswa(ctx context.Context, id uuid.UUID) (GetSiswaRow, error)
 	GetUserIdentityByEmail(ctx context.Context, email string) (GetUserIdentityByEmailRow, error)
 	GetUserIdentityByGoogleID(ctx context.Context, googleID *string) (GetUserIdentityByGoogleIDRow, error)
 	GetUserPayload(ctx context.Context, id uuid.UUID) (GetUserPayloadRow, error)
@@ -41,6 +45,8 @@ type Querier interface {
 	ListMapel(ctx context.Context, arg ListMapelParams) ([]ListMapelRow, error)
 	ListMateri(ctx context.Context, arg ListMateriParams) ([]ListMateriRow, error)
 	ListMateriIDByMapelJenjang(ctx context.Context, arg ListMateriIDByMapelJenjangParams) ([]int64, error)
+	ListSekolah(ctx context.Context, search *string) ([]string, error)
+	ListSiswa(ctx context.Context, arg ListSiswaParams) ([]ListSiswaRow, error)
 	ListTujuanByMateri(ctx context.Context, materiIds []int64) ([]TujuanMateri, error)
 	ListTujuanIDByMateri(ctx context.Context, materiID int64) ([]int64, error)
 	ListUsers(ctx context.Context, arg ListUsersParams) ([]ListUsersRow, error)
@@ -52,7 +58,10 @@ type Querier interface {
 	NonaktifkanMateriByMapel(ctx context.Context, mapelID int64) error
 	RapikanUrutanJenjang(ctx context.Context) error
 	RapikanUrutanMateri(ctx context.Context, arg RapikanUrutanMateriParams) error
+	RingkasanSiswa(ctx context.Context) (RingkasanSiswaRow, error)
+	RingkasanUsers(ctx context.Context) (RingkasanUsersRow, error)
 	SetWebSession(ctx context.Context, arg SetWebSessionParams) error
+	SiswaDiLuarRentang(ctx context.Context, arg SiswaDiLuarRentangParams) (bool, error)
 	UpdateJenjang(ctx context.Context, arg UpdateJenjangParams) (int64, error)
 	UpdateMapel(ctx context.Context, arg UpdateMapelParams) (int64, error)
 	UpdateMateri(ctx context.Context, arg UpdateMateriParams) error

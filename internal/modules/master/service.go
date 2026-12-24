@@ -2,6 +2,7 @@ package master
 
 import (
 	"bimbelin/internal/platform/httpx"
+	"bimbelin/internal/platform/optional"
 	"bimbelin/internal/platform/pagination"
 	"context"
 	"errors"
@@ -62,6 +63,10 @@ func (s *Service) CreateJenjang(ctx context.Context, j CreateJenjang) error {
 		}
 	}
 
+	if err := validasiRentangKelas(j.KelasMin, j.KelasMax); err != nil {
+		return err
+	}
+
 	if err := s.repo.CreateJenjang(ctx, j); err != nil {
 		if errors.Is(err, ErrDuplicateJenjang) {
 			return httpx.Conflict("Nama jenjang sudah digunakan", err)
@@ -99,7 +104,7 @@ func (s *Service) UpdateUrutanJenjang(ctx context.Context, j UpdateUrutan) error
 }
 
 func (s *Service) UpdateJenjang(ctx context.Context, id int64, j UpdateJenjang) error {
-	if !j.NamaJenjang.Set && !j.DefaultTarif.Set && !j.DefaultDurasiMenit.Set {
+	if !j.NamaJenjang.Set && !j.DefaultTarif.Set && !j.DefaultDurasiMenit.Set && !j.KelasMin.Set && !j.KelasMax.Set {
 		return httpx.BadRequest("Tidak ada data yang diubah", nil)
 	}
 
@@ -126,9 +131,21 @@ func (s *Service) UpdateJenjang(ctx context.Context, id int64, j UpdateJenjang) 
 		}
 	}
 
+	if j.KelasMin.Set != j.KelasMax.Set {
+		return httpx.BadRequest("kelas_min dan kelas_max harus dikirim bersamaan", nil)
+	}
+	if j.KelasMin.Set {
+		if err := validasiRentangKelas(nilaiOpsional(j.KelasMin), nilaiOpsional(j.KelasMax)); err != nil {
+			return err
+		}
+	}
+
 	if err := s.repo.UpdateJenjang(ctx, id, j); err != nil {
 		if errors.Is(err, ErrJenjangTidakDitemukan) {
 			return httpx.NotFound("Jenjang tidak ditemukan", err)
+		}
+		if errors.Is(err, ErrRentangKelasBentrok) {
+			return httpx.Conflict("Masih ada siswa di jenjang ini dengan kelas di luar rentang baru", err)
 		}
 		if errors.Is(err, ErrDuplicateJenjang) {
 			return httpx.Conflict("Nama jenjang sudah digunakan", err)
@@ -200,6 +217,29 @@ func (s *Service) CreateMapel(ctx context.Context, m CreateMapel) error {
 		return err
 	}
 	return nil
+}
+
+func validasiRentangKelas(min, max *int16) error {
+	if (min == nil) != (max == nil) {
+		return httpx.BadRequest("Kelas minimal dan kelas maksimal harus diisi bersamaan", nil)
+	}
+	if min == nil {
+		return nil
+	}
+	if *min < 1 || *min > 12 || *max < 1 || *max > 12 {
+		return httpx.BadRequest("Kelas minimal dan maksimal harus antara 1 dan 12", nil)
+	}
+	if *min > *max {
+		return httpx.BadRequest("Kelas minimal tidak boleh lebih besar dari kelas maksimal", nil)
+	}
+	return nil
+}
+
+func nilaiOpsional[T any](v optional.Value[T]) *T {
+	if !v.Set || v.Null {
+		return nil
+	}
+	return &v.V
 }
 
 func validasiNamaMapel(nama string) (string, error) {

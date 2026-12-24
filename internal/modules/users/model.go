@@ -76,3 +76,9 @@ type userListItemResponse struct {
 	Foto   *string `json:"foto"`
 	Status string  `json:"status"`
 }
+
+type RingkasanUsers struct {
+	TotalAkun      int64 `json:"total_akun"`
+	TotalTutor     int64 `json:"total_tutor"`
+	TotalAkunAktif int64 `json:"total_akun_aktif"`
+}

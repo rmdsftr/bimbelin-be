@@ -13,7 +13,12 @@ CREATE TABLE jenjang (
     nama_jenjang         VARCHAR(20) NOT NULL,
     urutan               SMALLINT NOT NULL,
     default_tarif        NUMERIC(18,2) CHECK (default_tarif >= 0),
-    default_durasi_menit SMALLINT CHECK (default_durasi_menit > 0)
+    default_durasi_menit SMALLINT CHECK (default_durasi_menit > 0),
+    kelas_min            SMALLINT CHECK (kelas_min BETWEEN 1 AND 12),
+    kelas_max            SMALLINT CHECK (kelas_max BETWEEN 1 AND 12),
+    CONSTRAINT jenjang_rentang_kelas_check CHECK (
+        (kelas_min IS NULL) = (kelas_max IS NULL) AND (kelas_min IS NULL OR kelas_min <= kelas_max)
+    )
 );
 CREATE UNIQUE INDEX jenjang_nama_jenjang_lower_key ON jenjang (LOWER(nama_jenjang));
 

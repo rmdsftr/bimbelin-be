@@ -17,6 +17,7 @@ type service interface {
 	GetProfile(ctx context.Context, id uuid.UUID) (Profile, error)
 	GetListUsers(ctx context.Context, p ListParams) ([]User, int64, error)
 	CreateUser(ctx context.Context, body CreateUserRequest) (User, error)
+	GetRingkasan(ctx context.Context) (RingkasanUsers, error)
 }
 
 type Handler struct {
@@ -126,4 +127,14 @@ func toUserListItem(u User) userListItemResponse {
 		Foto:   u.Foto,
 		Status: status,
 	}
+}
+
+func (h *Handler) RingkasanUsers(w http.ResponseWriter, r *http.Request) {
+	data, err := h.svc.GetRingkasan(r.Context())
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	httpx.WriteResponse(w, http.StatusOK, "Ringkasan akun berhasil diambil", data)
 }

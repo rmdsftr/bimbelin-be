@@ -23,18 +23,33 @@ func (q *Queries) CountJenjang(ctx context.Context) (int64, error) {
 }
 
 const createJenjang = `-- name: CreateJenjang :exec
-INSERT INTO jenjang (nama_jenjang, urutan, default_tarif, default_durasi_menit)
-VALUES ($1, (SELECT COALESCE(MAX(urutan), 0) + 1 FROM jenjang), $2, $3)
+INSERT INTO jenjang (nama_jenjang, urutan, default_tarif, default_durasi_menit, kelas_min, kelas_max)
+VALUES (
+    $1,
+    (SELECT COALESCE(MAX(urutan), 0) + 1 FROM jenjang),
+    $2,
+    $3,
+    $4,
+    $5
+)
 `
 
 type CreateJenjangParams struct {
 	NamaJenjang        string           `json:"nama_jenjang"`
 	DefaultTarif       *decimal.Decimal `json:"default_tarif"`
 	DefaultDurasiMenit *int16           `json:"default_durasi_menit"`
+	KelasMin           *int16           `json:"kelas_min"`
+	KelasMax           *int16           `json:"kelas_max"`
 }
 
 func (q *Queries) CreateJenjang(ctx context.Context, arg CreateJenjangParams) error {
-	_, err := q.db.Exec(ctx, createJenjang, arg.NamaJenjang, arg.DefaultTarif, arg.DefaultDurasiMenit)
+	_, err := q.db.Exec(ctx, createJenjang,
+		arg.NamaJenjang,
+		arg.DefaultTarif,
+		arg.DefaultDurasiMenit,
+		arg.KelasMin,
+		arg.KelasMax,
+	)
 	return err
 }
 
@@ -51,7 +66,7 @@ func (q *Queries) DeleteJenjang(ctx context.Context, id int64) (int64, error) {
 }
 
 const listJenjang = `-- name: ListJenjang :many
-SELECT id, nama_jenjang, urutan, default_tarif, default_durasi_menit FROM jenjang ORDER BY urutan, id
+SELECT id, nama_jenjang, urutan, default_tarif, default_durasi_menit, kelas_min, kelas_max FROM jenjang ORDER BY urutan, id
 LIMIT $2 OFFSET $1
 `
 
@@ -75,6 +90,8 @@ func (q *Queries) ListJenjang(ctx context.Context, arg ListJenjangParams) ([]Jen
 			&i.Urutan,
 			&i.DefaultTarif,
 			&i.DefaultDurasiMenit,
+			&i.KelasMin,
+			&i.KelasMax,
 		); err != nil {
 			return nil, err
 		}
@@ -98,12 +115,35 @@ func (q *Queries) RapikanUrutanJenjang(ctx context.Context) error {
 	return err
 }
 
+const siswaDiLuarRentang = `-- name: SiswaDiLuarRentang :one
+SELECT EXISTS (
+    SELECT 1 FROM siswa
+    WHERE jenjang_id = $1::bigint
+      AND kelas NOT BETWEEN $2::smallint AND $3::smallint
+)
+`
+
+type SiswaDiLuarRentangParams struct {
+	ID       int64 `json:"id"`
+	KelasMin int16 `json:"kelas_min"`
+	KelasMax int16 `json:"kelas_max"`
+}
+
+func (q *Queries) SiswaDiLuarRentang(ctx context.Context, arg SiswaDiLuarRentangParams) (bool, error) {
+	row := q.db.QueryRow(ctx, siswaDiLuarRentang, arg.ID, arg.KelasMin, arg.KelasMax)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const updateJenjang = `-- name: UpdateJenjang :execrows
 UPDATE jenjang SET
     nama_jenjang = CASE WHEN $1::boolean THEN $2::varchar ELSE nama_jenjang END,
     default_tarif = CASE WHEN $3::boolean THEN $4::numeric ELSE default_tarif END,
-    default_durasi_menit = CASE WHEN $5::boolean THEN $6::smallint ELSE default_durasi_menit END
-WHERE id = $7
+    default_durasi_menit = CASE WHEN $5::boolean THEN $6::smallint ELSE default_durasi_menit END,
+    kelas_min = CASE WHEN $7::boolean THEN $8::smallint ELSE kelas_min END,
+    kelas_max = CASE WHEN $7::boolean THEN $9::smallint ELSE kelas_max END
+WHERE id = $10
 `
 
 type UpdateJenjangParams struct {
@@ -113,6 +153,9 @@ type UpdateJenjangParams struct {
 	DefaultTarif       *decimal.Decimal `json:"default_tarif"`
 	SetDurasi          bool             `json:"set_durasi"`
 	DefaultDurasiMenit *int16           `json:"default_durasi_menit"`
+	SetKelas           bool             `json:"set_kelas"`
+	KelasMin           *int16           `json:"kelas_min"`
+	KelasMax           *int16           `json:"kelas_max"`
 	ID                 int64            `json:"id"`
 }
 
@@ -124,6 +167,9 @@ func (q *Queries) UpdateJenjang(ctx context.Context, arg UpdateJenjangParams) (i
 		arg.DefaultTarif,
 		arg.SetDurasi,
 		arg.DefaultDurasiMenit,
+		arg.SetKelas,
+		arg.KelasMin,
+		arg.KelasMax,
 		arg.ID,
 	)
 	if err != nil {

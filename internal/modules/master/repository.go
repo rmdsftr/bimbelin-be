@@ -29,6 +29,8 @@ func (r *Repository) CreateJenjang(ctx context.Context, j CreateJenjang) error {
 		NamaJenjang:        j.NamaJenjang,
 		DefaultTarif:       j.DefaultTarif,
 		DefaultDurasiMenit: j.DefaultDurasiMenit,
+		KelasMin:           j.KelasMin,
+		KelasMax:           j.KelasMax,
 	})
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "jenjang_nama_jenjang_lower_key" {
@@ -63,6 +65,8 @@ func (r *Repository) GetListJenjang(ctx context.Context, p pagination.Params) ([
 			Urutan:             d.Urutan,
 			DefaultTarif:       d.DefaultTarif,
 			DefaultDurasiMenit: d.DefaultDurasiMenit,
+			KelasMin:           d.KelasMin,
+			KelasMax:           d.KelasMax,
 		})
 	}
 
@@ -101,11 +105,20 @@ func (r *Repository) UpdateUrutanJenjang(ctx context.Context, ids []int64) error
 }
 
 func (r *Repository) UpdateJenjang(ctx context.Context, id int64, j UpdateJenjang) error {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("mulai transaksi ubah jenjang: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	q := r.q.WithTx(tx)
+
 	params := sqlc.UpdateJenjangParams{
 		ID:        id,
 		SetNama:   j.NamaJenjang.Set,
 		SetTarif:  j.DefaultTarif.Set,
 		SetDurasi: j.DefaultDurasiMenit.Set,
+		SetKelas:  j.KelasMin.Set,
 	}
 	if j.NamaJenjang.Set {
 		params.NamaJenjang = j.NamaJenjang.V
@@ -116,8 +129,14 @@ func (r *Repository) UpdateJenjang(ctx context.Context, id int64, j UpdateJenjan
 	if j.DefaultDurasiMenit.Set && !j.DefaultDurasiMenit.Null {
 		params.DefaultDurasiMenit = &j.DefaultDurasiMenit.V
 	}
+	if j.KelasMin.Set && !j.KelasMin.Null {
+		params.KelasMin = &j.KelasMin.V
+	}
+	if j.KelasMax.Set && !j.KelasMax.Null {
+		params.KelasMax = &j.KelasMax.V
+	}
 
-	rows, err := r.q.UpdateJenjang(ctx, params)
+	rows, err := q.UpdateJenjang(ctx, params)
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "jenjang_nama_jenjang_lower_key" {
 		return ErrDuplicateJenjang
@@ -127,6 +146,24 @@ func (r *Repository) UpdateJenjang(ctx context.Context, id int64, j UpdateJenjan
 	}
 	if rows == 0 {
 		return ErrJenjangTidakDitemukan
+	}
+
+	if params.KelasMin != nil && params.KelasMax != nil {
+		bentrok, err := q.SiswaDiLuarRentang(ctx, sqlc.SiswaDiLuarRentangParams{
+			ID:       id,
+			KelasMin: *params.KelasMin,
+			KelasMax: *params.KelasMax,
+		})
+		if err != nil {
+			return fmt.Errorf("cek kelas siswa: %w", err)
+		}
+		if bentrok {
+			return ErrRentangKelasBentrok
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit ubah jenjang: %w", err)
 	}
 	return nil
 }

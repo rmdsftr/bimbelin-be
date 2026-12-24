@@ -280,6 +280,27 @@ func (q *Queries) ListUsers(ctx context.Context, arg ListUsersParams) ([]ListUse
 	return items, nil
 }
 
+const ringkasanUsers = `-- name: RingkasanUsers :one
+SELECT
+    COUNT(*) AS total_akun,
+    COUNT(*) FILTER (WHERE role = 'tutor') AS total_tutor,
+    COUNT(*) FILTER (WHERE is_active) AS total_akun_aktif
+FROM users
+`
+
+type RingkasanUsersRow struct {
+	TotalAkun      int64 `json:"total_akun"`
+	TotalTutor     int64 `json:"total_tutor"`
+	TotalAkunAktif int64 `json:"total_akun_aktif"`
+}
+
+func (q *Queries) RingkasanUsers(ctx context.Context) (RingkasanUsersRow, error) {
+	row := q.db.QueryRow(ctx, ringkasanUsers)
+	var i RingkasanUsersRow
+	err := row.Scan(&i.TotalAkun, &i.TotalTutor, &i.TotalAkunAktif)
+	return i, err
+}
+
 const setWebSession = `-- name: SetWebSession :exec
 UPDATE users SET web_session_id = $1, last_login_at = now() WHERE id = $2
 `

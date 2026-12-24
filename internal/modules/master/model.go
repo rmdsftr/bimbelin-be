@@ -21,11 +21,14 @@ var ErrTujuanTidakDitemukan = errors.New("tujuan materi tidak ditemukan")
 var ErrUrutanTujuanTidakValid = errors.New("daftar urutan tidak berisi semua tujuan materi")
 var ErrMateriDipakai = errors.New("materi masih digunakan")
 var ErrUrutanMateriTidakValid = errors.New("daftar urutan tidak berisi semua materi")
+var ErrRentangKelasBentrok = errors.New("ada siswa di luar rentang kelas baru")
 
 type CreateJenjang struct {
 	NamaJenjang        string           `json:"nama_jenjang"`
 	DefaultTarif       *decimal.Decimal `json:"default_tarif"`
 	DefaultDurasiMenit *int16           `json:"default_durasi_menit"`
+	KelasMin           *int16           `json:"kelas_min"`
+	KelasMax           *int16           `json:"kelas_max"`
 }
 
 type Jenjang struct {
@@ -34,12 +37,16 @@ type Jenjang struct {
 	Urutan             int16            `json:"urutan"`
 	DefaultTarif       *decimal.Decimal `json:"default_tarif"`
 	DefaultDurasiMenit *int16           `json:"default_durasi_menit"`
+	KelasMin           *int16           `json:"kelas_min"`
+	KelasMax           *int16           `json:"kelas_max"`
 }
 
 type UpdateJenjang struct {
 	NamaJenjang        optional.Value[string]          `json:"nama_jenjang"`
 	DefaultTarif       optional.Value[decimal.Decimal] `json:"default_tarif"`
 	DefaultDurasiMenit optional.Value[int16]           `json:"default_durasi_menit"`
+	KelasMin           optional.Value[int16]           `json:"kelas_min"`
+	KelasMax           optional.Value[int16]           `json:"kelas_max"`
 }
 
 type UpdateUrutan struct {

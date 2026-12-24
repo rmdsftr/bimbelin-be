@@ -7,6 +7,7 @@ import (
 
 	"bimbelin/internal/modules/akun"
 	"bimbelin/internal/modules/master"
+	"bimbelin/internal/modules/siswa"
 	"bimbelin/internal/modules/users"
 	"bimbelin/internal/platform/config"
 	"bimbelin/internal/platform/database/sqlc"
@@ -27,6 +28,7 @@ func New(db *pgxpool.Pool, cfg config.Config) http.Handler {
 	userSvc := users.NewService(users.NewRepository(db, q))
 	akunSvc := akun.NewService(akun.NewRepository(db, q), tokens, userSvc, oauth.NewGoogle(cfg.Google))
 	masterSvc := master.NewService(master.NewRepository(db, q))
+	siswaSvc := siswa.NewService(siswa.NewRepository(db, q))
 
 	g := newGuards(auth.New(tokens, userSvc))
 
@@ -36,6 +38,7 @@ func New(db *pgxpool.Pool, cfg config.Config) http.Handler {
 	akunRoutes(mux, akun.NewHandler(akunSvc))
 	userRoutes(mux, g, users.NewHandler(userSvc))
 	masterRoutes(mux, g, master.NewHandler(masterSvc))
+	siswaRoutes(mux, g, siswa.NewHandler(siswaSvc))
 
 	var handler http.Handler = mux
 	handler = recovery.New(handler)

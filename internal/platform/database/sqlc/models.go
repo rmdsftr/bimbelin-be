@@ -177,6 +177,8 @@ type Jenjang struct {
 	Urutan             int16            `json:"urutan"`
 	DefaultTarif       *decimal.Decimal `json:"default_tarif"`
 	DefaultDurasiMenit *int16           `json:"default_durasi_menit"`
+	KelasMin           *int16           `json:"kelas_min"`
+	KelasMax           *int16           `json:"kelas_max"`
 }
 
 type KomponenPenilaian struct {

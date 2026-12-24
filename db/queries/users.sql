@@ -47,3 +47,10 @@ AND (sqlc.narg(is_active)::boolean IS NULL OR is_active = sqlc.narg(is_active)::
 INSERT INTO users (id, nama, email, role, no_hp, nama_bank, no_rekening)
 VALUES (@id, @nama, @email, @role, sqlc.narg(no_hp), sqlc.narg(nama_bank), sqlc.narg(no_rekening))
 RETURNING id, nama, email, role, foto, is_active;
+
+-- name: RingkasanUsers :one
+SELECT
+    COUNT(*) AS total_akun,
+    COUNT(*) FILTER (WHERE role = 'tutor') AS total_tutor,
+    COUNT(*) FILTER (WHERE is_active) AS total_akun_aktif
+FROM users;
