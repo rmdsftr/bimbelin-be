@@ -18,10 +18,10 @@ func masterRoutes(mux *http.ServeMux, g guards, h *master.Handler) {
 	mux.Handle("DELETE /master/mapel/{id}", g.owner(h.DeleteMapel))
 	mux.Handle("POST /master/mapel/{id}/aktifkan", g.owner(h.AktifkanMapel))
 
-	mux.Handle("POST /master/materi", g.owner(h.CreateMateri))
+	mux.Handle("POST /master/materi", g.login(h.CreateMateri))
 	mux.Handle("GET /master/materi", g.login(h.ListMateri))
-	mux.Handle("PUT /master/materi/urutan", g.owner(h.UpdateUrutanMateri))
-	mux.Handle("PATCH /master/materi/{id}", g.owner(h.UpdateMateri))
-	mux.Handle("PUT /master/materi/{id}/tujuan/urutan", g.owner(h.UpdateUrutanTujuanMateri))
-	mux.Handle("DELETE /master/materi/{id}", g.owner(h.DeleteMateri))
+	mux.Handle("PUT /master/materi/urutan", g.login(h.UpdateUrutanMateri))
+	mux.Handle("PATCH /master/materi/{id}", g.login(h.UpdateMateri))
+	mux.Handle("PUT /master/materi/{id}/tujuan/urutan", g.login(h.UpdateUrutanTujuanMateri))
+	mux.Handle("DELETE /master/materi/{id}", g.login(h.DeleteMateri))
 }

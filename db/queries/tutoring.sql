@@ -47,3 +47,70 @@ ORDER BY tm.mapel_id, LOWER(u.nama), u.id;
 
 -- name: HapusTutorMapel :execrows
 DELETE FROM mapel_tutor WHERE mapel_id = @mapel_id::bigint AND user_id = @user_id::uuid;
+
+-- name: ListPertemuanTutor :many
+SELECT p.id, p.status, p.catatan, p.mapel_id, m.nama_mapel, p.lokasi, p.tanggal, p.jam_mulai, p.durasi_menit
+FROM pertemuan p
+JOIN pertemuan_tutor tp ON tp.pertemuan_id = p.id AND tp.tutor_id = @tutor_id::uuid
+JOIN mapel m ON m.id = p.mapel_id
+WHERE (sqlc.narg(tanggal_dari)::date IS NULL OR p.tanggal >= sqlc.narg(tanggal_dari)::date)
+  AND (sqlc.narg(tanggal_sampai)::date IS NULL OR p.tanggal <= sqlc.narg(tanggal_sampai)::date)
+  AND (sqlc.narg(status)::text[] IS NULL OR p.status::text = ANY(sqlc.narg(status)::text[]))
+  AND (sqlc.narg(mapel_id)::bigint IS NULL OR p.mapel_id = sqlc.narg(mapel_id)::bigint)
+  AND (sqlc.narg(search)::text IS NULL
+    OR m.nama_mapel ILIKE '%' || sqlc.narg(search)::text || '%'
+    OR EXISTS (
+        SELECT 1 FROM pertemuan_siswa ps JOIN siswa s ON s.id = ps.siswa_id
+        WHERE ps.pertemuan_id = p.id AND s.nama_siswa ILIKE '%' || sqlc.narg(search)::text || '%'
+    )
+    OR EXISTS (
+        SELECT 1 FROM pertemuan_tutor pt JOIN users u ON u.id = pt.tutor_id
+        WHERE pt.pertemuan_id = p.id AND u.nama ILIKE '%' || sqlc.narg(search)::text || '%'
+    ))
+ORDER BY
+    CASE WHEN @urutan_asc::boolean THEN p.tanggal END ASC,
+    CASE WHEN @urutan_asc::boolean THEN p.jam_mulai END ASC,
+    CASE WHEN @urutan_asc::boolean THEN p.created_at END ASC,
+    CASE WHEN NOT @urutan_asc::boolean THEN p.tanggal END DESC,
+    CASE WHEN NOT @urutan_asc::boolean THEN p.jam_mulai END DESC,
+    CASE WHEN NOT @urutan_asc::boolean THEN p.created_at END DESC,
+    p.id
+LIMIT sqlc.arg(lim) OFFSET sqlc.arg(off);
+
+-- name: CountPertemuanTutor :one
+SELECT COUNT(*)
+FROM pertemuan p
+JOIN pertemuan_tutor tp ON tp.pertemuan_id = p.id AND tp.tutor_id = @tutor_id::uuid
+JOIN mapel m ON m.id = p.mapel_id
+WHERE (sqlc.narg(tanggal_dari)::date IS NULL OR p.tanggal >= sqlc.narg(tanggal_dari)::date)
+  AND (sqlc.narg(tanggal_sampai)::date IS NULL OR p.tanggal <= sqlc.narg(tanggal_sampai)::date)
+  AND (sqlc.narg(status)::text[] IS NULL OR p.status::text = ANY(sqlc.narg(status)::text[]))
+  AND (sqlc.narg(mapel_id)::bigint IS NULL OR p.mapel_id = sqlc.narg(mapel_id)::bigint)
+  AND (sqlc.narg(search)::text IS NULL
+    OR m.nama_mapel ILIKE '%' || sqlc.narg(search)::text || '%'
+    OR EXISTS (
+        SELECT 1 FROM pertemuan_siswa ps JOIN siswa s ON s.id = ps.siswa_id
+        WHERE ps.pertemuan_id = p.id AND s.nama_siswa ILIKE '%' || sqlc.narg(search)::text || '%'
+    )
+    OR EXISTS (
+        SELECT 1 FROM pertemuan_tutor pt JOIN users u ON u.id = pt.tutor_id
+        WHERE pt.pertemuan_id = p.id AND u.nama ILIKE '%' || sqlc.narg(search)::text || '%'
+    ));
+
+-- name: PengajarAda :one
+SELECT EXISTS (SELECT 1 FROM users WHERE id = $1);
+
+-- name: ListMapelByTutor :many
+SELECT m.id, m.nama_mapel,
+       (SELECT COUNT(*) FROM materi mt WHERE mt.mapel_id = m.id) AS total_materi
+FROM mapel_tutor tm
+JOIN mapel m ON m.id = tm.mapel_id
+WHERE tm.user_id = @tutor_id::uuid AND m.is_active
+ORDER BY LOWER(m.nama_mapel), m.id
+LIMIT sqlc.arg(lim) OFFSET sqlc.arg(off);
+
+-- name: CountMapelByTutor :one
+SELECT COUNT(*)
+FROM mapel_tutor tm
+JOIN mapel m ON m.id = tm.mapel_id
+WHERE tm.user_id = @tutor_id::uuid AND m.is_active;

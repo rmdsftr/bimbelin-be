@@ -2,9 +2,12 @@ package master
 
 import (
 	"bimbelin/internal/platform/httpx"
+	"bimbelin/internal/platform/middleware/auth"
 	"bimbelin/internal/platform/pagination"
 	"context"
 	"net/http"
+
+	"github.com/google/uuid"
 )
 
 type service interface {
@@ -18,12 +21,12 @@ type service interface {
 	UpdateMapel(ctx context.Context, id int64, m UpdateMapel) error
 	DeleteMapel(ctx context.Context, id int64) (bool, error)
 	AktifkanMapel(ctx context.Context, id int64) error
-	CreateMateri(ctx context.Context, m CreateMateri) error
-	GetListMateri(ctx context.Context, p ListMateriParams) ([]Materi, int64, error)
-	UpdateMateri(ctx context.Context, id int64, m UpdateMateri) error
-	UpdateUrutanTujuanMateri(ctx context.Context, id int64, u UpdateUrutan) error
-	DeleteMateri(ctx context.Context, id int64) error
-	UpdateUrutanMateri(ctx context.Context, u UpdateUrutanMateri) error
+	CreateMateri(ctx context.Context, a Aktor, m CreateMateri) error
+	GetListMateri(ctx context.Context, a Aktor, p ListMateriParams) ([]Materi, int64, error)
+	UpdateMateri(ctx context.Context, a Aktor, id int64, m UpdateMateri) error
+	UpdateUrutanTujuanMateri(ctx context.Context, a Aktor, id int64, u UpdateUrutan) error
+	DeleteMateri(ctx context.Context, a Aktor, id int64) error
+	UpdateUrutanMateri(ctx context.Context, a Aktor, u UpdateUrutanMateri) error
 }
 
 type Handler struct {
@@ -191,13 +194,19 @@ func (h *Handler) DeleteMapel(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) CreateMateri(w http.ResponseWriter, r *http.Request) {
+	a, err := aktorDari(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
 	var req CreateMateri
 	if err := httpx.BindBody(w, r, &req); err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
 
-	if err := h.svc.CreateMateri(r.Context(), req); err != nil {
+	if err := h.svc.CreateMateri(r.Context(), a, req); err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
@@ -206,6 +215,12 @@ func (h *Handler) CreateMateri(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) ListMateri(w http.ResponseWriter, r *http.Request) {
+	a, err := aktorDari(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
 	paging, err := pagination.FromRequest(r)
 	if err != nil {
 		httpx.WriteError(w, r, err)
@@ -213,7 +228,7 @@ func (h *Handler) ListMateri(w http.ResponseWriter, r *http.Request) {
 	}
 
 	q := r.URL.Query()
-	items, total, err := h.svc.GetListMateri(r.Context(), ListMateriParams{
+	items, total, err := h.svc.GetListMateri(r.Context(), a, ListMateriParams{
 		Jenjang: q.Get("jenjang"),
 		Mapel:   q.Get("mapel"),
 		Search:  q.Get("search"),
@@ -244,6 +259,12 @@ func (h *Handler) AktifkanMapel(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) UpdateMateri(w http.ResponseWriter, r *http.Request) {
+	a, err := aktorDari(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
 	id, err := httpx.PathInt64(r, "id")
 	if err != nil {
 		httpx.WriteError(w, r, err)
@@ -256,7 +277,7 @@ func (h *Handler) UpdateMateri(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.svc.UpdateMateri(r.Context(), id, req); err != nil {
+	if err := h.svc.UpdateMateri(r.Context(), a, id, req); err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
@@ -265,6 +286,12 @@ func (h *Handler) UpdateMateri(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) UpdateUrutanTujuanMateri(w http.ResponseWriter, r *http.Request) {
+	a, err := aktorDari(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
 	id, err := httpx.PathInt64(r, "id")
 	if err != nil {
 		httpx.WriteError(w, r, err)
@@ -277,7 +304,7 @@ func (h *Handler) UpdateUrutanTujuanMateri(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	if err := h.svc.UpdateUrutanTujuanMateri(r.Context(), id, req); err != nil {
+	if err := h.svc.UpdateUrutanTujuanMateri(r.Context(), a, id, req); err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
@@ -286,13 +313,19 @@ func (h *Handler) UpdateUrutanTujuanMateri(w http.ResponseWriter, r *http.Reques
 }
 
 func (h *Handler) DeleteMateri(w http.ResponseWriter, r *http.Request) {
+	a, err := aktorDari(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
 	id, err := httpx.PathInt64(r, "id")
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
 
-	if err := h.svc.DeleteMateri(r.Context(), id); err != nil {
+	if err := h.svc.DeleteMateri(r.Context(), a, id); err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
@@ -301,16 +334,34 @@ func (h *Handler) DeleteMateri(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) UpdateUrutanMateri(w http.ResponseWriter, r *http.Request) {
+	a, err := aktorDari(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
 	var req UpdateUrutanMateri
 	if err := httpx.BindBody(w, r, &req); err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
 
-	if err := h.svc.UpdateUrutanMateri(r.Context(), req); err != nil {
+	if err := h.svc.UpdateUrutanMateri(r.Context(), a, req); err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
 
 	httpx.WriteResponse(w, http.StatusOK, "Berhasil memperbarui urutan materi", nil)
+}
+
+func aktorDari(r *http.Request) (Aktor, error) {
+	p, ok := auth.FromContext(r.Context())
+	if !ok {
+		return Aktor{}, httpx.Unauthorized("Kamu belum login", nil)
+	}
+	userID, err := uuid.Parse(p.UserID)
+	if err != nil {
+		return Aktor{}, httpx.Unauthorized("Token tidak valid", err)
+	}
+	return Aktor{UserID: userID, IsOwner: p.Role == auth.RoleOwner}, nil
 }

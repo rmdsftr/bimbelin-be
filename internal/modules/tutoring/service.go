@@ -6,16 +6,21 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
 	"bimbelin/internal/platform/httpx"
+	"bimbelin/internal/platform/pagination"
 )
 
 type repository interface {
 	TambahTutorMapel(ctx context.Context, mapelID int64, ids []uuid.UUID) (int64, error)
 	GetListTutorMapel(ctx context.Context, f TutorMapelFilter) ([]MapelTutor, int64, error)
 	HapusTutorMapel(ctx context.Context, mapelID int64, userID uuid.UUID) error
+	GetListPertemuanTutor(ctx context.Context, f PertemuanTutorFilter) ([]PertemuanTutor, int64, error)
+	PengajarAda(ctx context.Context, id uuid.UUID) (bool, error)
+	GetListMapelPengajar(ctx context.Context, tutorID uuid.UUID, paging pagination.Params) ([]MapelPengajar, int64, error)
 }
 
 type Service struct {
@@ -89,6 +94,45 @@ func (s *Service) HapusTutorMapel(ctx context.Context, mapelID int64, userID uui
 	return err
 }
 
+func (s *Service) GetListPertemuanTutor(ctx context.Context, tutorID uuid.UUID, p ListPertemuanTutorParams) ([]PertemuanTutor, int64, error) {
+	f, err := buildPertemuanFilter(tutorID, p)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	items, total, err := s.repo.GetListPertemuanTutor(ctx, f)
+	if err != nil {
+		return nil, 0, err
+	}
+	if total == 0 {
+		ada, err := s.repo.PengajarAda(ctx, tutorID)
+		if err != nil {
+			return nil, 0, err
+		}
+		if !ada {
+			return nil, 0, httpx.NotFound("Pengajar tidak ditemukan", ErrPengajarTidakDitemukan)
+		}
+	}
+	return items, total, nil
+}
+
+func (s *Service) GetListMapelPengajar(ctx context.Context, tutorID uuid.UUID, paging pagination.Params) ([]MapelPengajar, int64, error) {
+	items, total, err := s.repo.GetListMapelPengajar(ctx, tutorID, paging)
+	if err != nil {
+		return nil, 0, err
+	}
+	if total == 0 {
+		ada, err := s.repo.PengajarAda(ctx, tutorID)
+		if err != nil {
+			return nil, 0, err
+		}
+		if !ada {
+			return nil, 0, httpx.NotFound("Pengajar tidak ditemukan", ErrPengajarTidakDitemukan)
+		}
+	}
+	return items, total, nil
+}
+
 func buildFilter(p ListTutorMapelParams) (TutorMapelFilter, error) {
 	f := TutorMapelFilter{Paging: p.Paging}
 
@@ -117,4 +161,92 @@ func buildFilter(p ListTutorMapelParams) (TutorMapelFilter, error) {
 	}
 
 	return f, nil
+}
+
+func buildPertemuanFilter(tutorID uuid.UUID, p ListPertemuanTutorParams) (PertemuanTutorFilter, error) {
+	f := PertemuanTutorFilter{
+		TutorID: tutorID,
+		Paging:  p.Paging,
+	}
+
+	if search := strings.TrimSpace(p.Search); search != "" {
+		f.Search = &search
+	}
+
+	dari, err := tanggalQuery("tanggal_dari", p.TanggalDari)
+	if err != nil {
+		return PertemuanTutorFilter{}, err
+	}
+	sampai, err := tanggalQuery("tanggal_sampai", p.TanggalSampai)
+	if err != nil {
+		return PertemuanTutorFilter{}, err
+	}
+	if dari != nil && sampai != nil && dari.After(*sampai) {
+		return PertemuanTutorFilter{}, httpx.BadRequest("Query tanggal_dari tidak boleh setelah tanggal_sampai", nil)
+	}
+	f.TanggalDari = dari
+	f.TanggalSampai = sampai
+
+	status, err := statusPertemuanQuery(p.Status)
+	if err != nil {
+		return PertemuanTutorFilter{}, err
+	}
+	f.Status = status
+
+	switch strings.TrimSpace(p.Urutan) {
+	case "", "desc":
+	case "asc":
+		f.UrutanAsc = true
+	default:
+		return PertemuanTutorFilter{}, httpx.BadRequest("Query urutan harus asc atau desc", nil)
+	}
+
+	if raw := strings.TrimSpace(p.MapelID); raw != "" {
+		id, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil {
+			return PertemuanTutorFilter{}, httpx.BadRequest("Query mapel_id harus berupa angka", err)
+		}
+		if id < 1 {
+			return PertemuanTutorFilter{}, httpx.BadRequest("Query mapel_id tidak valid", nil)
+		}
+		f.MapelID = &id
+	}
+
+	return f, nil
+}
+
+func statusPertemuanQuery(raw []string) ([]string, error) {
+	var status []string
+	seen := make(map[string]struct{}, 3)
+	for _, r := range raw {
+		for _, st := range strings.Split(r, ",") {
+			st = strings.TrimSpace(st)
+			if st == "" {
+				continue
+			}
+			switch st {
+			case "terjadwal", "selesai", "batal":
+			default:
+				return nil, httpx.BadRequest("Query status harus terjadwal, selesai, atau batal", nil)
+			}
+			if _, ok := seen[st]; ok {
+				continue
+			}
+			seen[st] = struct{}{}
+			status = append(status, st)
+		}
+	}
+	return status, nil
+}
+
+func tanggalQuery(nama, raw string) (*time.Time, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, nil
+	}
+	t, err := time.Parse("2006-01-02", raw)
+	if err != nil {
+		return nil, httpx.BadRequest(fmt.Sprintf("Query %s harus berformat YYYY-MM-DD", nama), err)
+	}
+	return &t, nil
 }

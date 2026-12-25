@@ -5,6 +5,7 @@ import (
 	"bimbelin/internal/platform/pagination"
 	"errors"
 
+	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 )
 
@@ -22,6 +23,7 @@ var ErrUrutanTujuanTidakValid = errors.New("daftar urutan tidak berisi semua tuj
 var ErrMateriDipakai = errors.New("materi masih digunakan")
 var ErrUrutanMateriTidakValid = errors.New("daftar urutan tidak berisi semua materi")
 var ErrRentangKelasBentrok = errors.New("ada siswa di luar rentang kelas baru")
+var ErrBukanPengajarMapel = errors.New("bukan pengajar mapel")
 
 type CreateJenjang struct {
 	NamaJenjang        string           `json:"nama_jenjang"`
@@ -114,6 +116,7 @@ type MapelFilter struct {
 }
 
 type MateriFilter struct {
+	TutorID  *uuid.UUID
 	Jenjang  *string
 	Mapel    *string
 	Search   *string
@@ -146,4 +149,9 @@ type UpdateUrutanMateri struct {
 	MapelID   int64   `json:"mapel_id"`
 	JenjangID int64   `json:"jenjang_id"`
 	IDs       []int64 `json:"ids"`
+}
+
+type Aktor struct {
+	UserID  uuid.UUID
+	IsOwner bool
 }

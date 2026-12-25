@@ -7,6 +7,8 @@ package sqlc
 
 import (
 	"context"
+
+	"github.com/google/uuid"
 )
 
 const aktifkanMateriByMapel = `-- name: AktifkanMateriByMapel :exec
@@ -35,30 +37,36 @@ FROM materi mt
 JOIN mapel mp ON mp.id = mt.mapel_id
 JOIN jenjang j ON j.id = mt.jenjang_id
 WHERE mt.is_active = $1::boolean
-  AND ($2::text IS NULL OR LOWER(j.nama_jenjang) = LOWER($2::text))
-  AND ($3::text IS NULL OR LOWER(mp.nama_mapel) = LOWER($3::text))
+  AND ($2::uuid IS NULL OR EXISTS (
+    SELECT 1 FROM mapel_tutor mtr
+    WHERE mtr.mapel_id = mt.mapel_id AND mtr.user_id = $2::uuid
+  ))
+  AND ($3::text IS NULL OR LOWER(j.nama_jenjang) = LOWER($3::text))
+  AND ($4::text IS NULL OR LOWER(mp.nama_mapel) = LOWER($4::text))
   AND (
-    $4::text IS NULL
-    OR mt.topik ILIKE '%' || $4::text || '%'
-    OR mt.deskripsi ILIKE '%' || $4::text || '%'
+    $5::text IS NULL
+    OR mt.topik ILIKE '%' || $5::text || '%'
+    OR mt.deskripsi ILIKE '%' || $5::text || '%'
     OR EXISTS (
       SELECT 1 FROM tujuan_materi tm
       WHERE tm.materi_id = mt.id
-        AND tm.deskripsi ILIKE '%' || $4::text || '%'
+        AND tm.deskripsi ILIKE '%' || $5::text || '%'
     )
   )
 `
 
 type CountMateriParams struct {
-	IsActive bool    `json:"is_active"`
-	Jenjang  *string `json:"jenjang"`
-	Mapel    *string `json:"mapel"`
-	Search   *string `json:"search"`
+	IsActive bool       `json:"is_active"`
+	TutorID  *uuid.UUID `json:"tutor_id"`
+	Jenjang  *string    `json:"jenjang"`
+	Mapel    *string    `json:"mapel"`
+	Search   *string    `json:"search"`
 }
 
 func (q *Queries) CountMateri(ctx context.Context, arg CountMateriParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countMateri,
 		arg.IsActive,
+		arg.TutorID,
 		arg.Jenjang,
 		arg.Mapel,
 		arg.Search,
@@ -140,18 +148,23 @@ func (q *Queries) DeleteTujuanSelain(ctx context.Context, arg DeleteTujuanSelain
 }
 
 const getMapelMateri = `-- name: GetMapelMateri :one
-SELECT mp.is_active
+SELECT mp.id AS mapel_id, mp.is_active
 FROM materi mt
 JOIN mapel mp ON mp.id = mt.mapel_id
 WHERE mt.id = $1
 FOR SHARE OF mp
 `
 
-func (q *Queries) GetMapelMateri(ctx context.Context, id int64) (bool, error) {
+type GetMapelMateriRow struct {
+	MapelID  int64 `json:"mapel_id"`
+	IsActive bool  `json:"is_active"`
+}
+
+func (q *Queries) GetMapelMateri(ctx context.Context, id int64) (GetMapelMateriRow, error) {
 	row := q.db.QueryRow(ctx, getMapelMateri, id)
-	var is_active bool
-	err := row.Scan(&is_active)
-	return is_active, err
+	var i GetMapelMateriRow
+	err := row.Scan(&i.MapelID, &i.IsActive)
+	return i, err
 }
 
 const getMateriUntukHapus = `-- name: GetMateriUntukHapus :one
@@ -201,29 +214,34 @@ FROM materi mt
 JOIN mapel mp ON mp.id = mt.mapel_id
 JOIN jenjang j ON j.id = mt.jenjang_id
 WHERE mt.is_active = $1::boolean
-  AND ($2::text IS NULL OR LOWER(j.nama_jenjang) = LOWER($2::text))
-  AND ($3::text IS NULL OR LOWER(mp.nama_mapel) = LOWER($3::text))
+  AND ($2::uuid IS NULL OR EXISTS (
+    SELECT 1 FROM mapel_tutor mtr
+    WHERE mtr.mapel_id = mt.mapel_id AND mtr.user_id = $2::uuid
+  ))
+  AND ($3::text IS NULL OR LOWER(j.nama_jenjang) = LOWER($3::text))
+  AND ($4::text IS NULL OR LOWER(mp.nama_mapel) = LOWER($4::text))
   AND (
-    $4::text IS NULL
-    OR mt.topik ILIKE '%' || $4::text || '%'
-    OR mt.deskripsi ILIKE '%' || $4::text || '%'
+    $5::text IS NULL
+    OR mt.topik ILIKE '%' || $5::text || '%'
+    OR mt.deskripsi ILIKE '%' || $5::text || '%'
     OR EXISTS (
       SELECT 1 FROM tujuan_materi tm
       WHERE tm.materi_id = mt.id
-        AND tm.deskripsi ILIKE '%' || $4::text || '%'
+        AND tm.deskripsi ILIKE '%' || $5::text || '%'
     )
   )
 ORDER BY LOWER(mp.nama_mapel), j.urutan, mt.urutan, mt.id
-LIMIT $6 OFFSET $5
+LIMIT $7 OFFSET $6
 `
 
 type ListMateriParams struct {
-	IsActive bool    `json:"is_active"`
-	Jenjang  *string `json:"jenjang"`
-	Mapel    *string `json:"mapel"`
-	Search   *string `json:"search"`
-	Off      int32   `json:"off"`
-	Lim      int32   `json:"lim"`
+	IsActive bool       `json:"is_active"`
+	TutorID  *uuid.UUID `json:"tutor_id"`
+	Jenjang  *string    `json:"jenjang"`
+	Mapel    *string    `json:"mapel"`
+	Search   *string    `json:"search"`
+	Off      int32      `json:"off"`
+	Lim      int32      `json:"lim"`
 }
 
 type ListMateriRow struct {
@@ -241,6 +259,7 @@ type ListMateriRow struct {
 func (q *Queries) ListMateri(ctx context.Context, arg ListMateriParams) ([]ListMateriRow, error) {
 	rows, err := q.db.Query(ctx, listMateri,
 		arg.IsActive,
+		arg.TutorID,
 		arg.Jenjang,
 		arg.Mapel,
 		arg.Search,
@@ -368,6 +387,22 @@ SELECT id FROM materi WHERE id = $1 FOR UPDATE
 func (q *Queries) LockMateri(ctx context.Context, id int64) error {
 	_, err := q.db.Exec(ctx, lockMateri, id)
 	return err
+}
+
+const mengampuMapel = `-- name: MengampuMapel :one
+SELECT EXISTS (SELECT 1 FROM mapel_tutor WHERE user_id = $1::uuid AND mapel_id = $2::bigint)
+`
+
+type MengampuMapelParams struct {
+	UserID  uuid.UUID `json:"user_id"`
+	MapelID int64     `json:"mapel_id"`
+}
+
+func (q *Queries) MengampuMapel(ctx context.Context, arg MengampuMapelParams) (bool, error) {
+	row := q.db.QueryRow(ctx, mengampuMapel, arg.UserID, arg.MapelID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const negasiUrutanTujuan = `-- name: NegasiUrutanTujuan :exec

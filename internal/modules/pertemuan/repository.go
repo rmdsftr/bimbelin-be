@@ -1,0 +1,1080 @@
+package pertemuan
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/shopspring/decimal"
+
+	"bimbelin/internal/platform/database/sqlc"
+)
+
+type Repository struct {
+	db *pgxpool.Pool
+	q  *sqlc.Queries
+}
+
+func NewRepository(db *pgxpool.Pool, q *sqlc.Queries) *Repository {
+	return &Repository{
+		db: db,
+		q:  q,
+	}
+}
+
+func (r *Repository) CreatePertemuan(ctx context.Context, n NewPertemuan) (Pertemuan, error) {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return Pertemuan{}, fmt.Errorf("mulai transaksi simpan pertemuan: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	q := r.q.WithTx(tx)
+
+	mapel, err := q.GetMapelUntukPertemuan(ctx, n.MapelID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Pertemuan{}, ErrMapelTidakDitemukan
+	}
+	if err != nil {
+		return Pertemuan{}, fmt.Errorf("ambil mapel: %w", err)
+	}
+	if !mapel.IsActive {
+		return Pertemuan{}, ErrMapelNonaktif
+	}
+
+	tutorIDs := make([]uuid.UUID, 0, len(n.Tutor))
+	for _, t := range n.Tutor {
+		tutorIDs = append(tutorIDs, t.TutorID)
+	}
+	tutorRows, err := q.LockTutorPertemuan(ctx, sqlc.LockTutorPertemuanParams{
+		MapelID: n.MapelID,
+		Ids:     tutorIDs,
+	})
+	if err != nil {
+		return Pertemuan{}, fmt.Errorf("ambil pengajar: %w", err)
+	}
+	namaTutor := make(map[uuid.UUID]string, len(tutorRows))
+	for _, row := range tutorRows {
+		namaTutor[row.ID] = row.Nama
+	}
+	for _, id := range tutorIDs {
+		if _, ok := namaTutor[id]; !ok {
+			return Pertemuan{}, &PengajarTidakValid{ID: id}
+		}
+	}
+
+	siswaRows, err := q.LockSiswaPertemuan(ctx, sqlc.LockSiswaPertemuanParams{
+		MapelID: n.MapelID,
+		Ids:     n.SiswaIDs,
+	})
+	if err != nil {
+		return Pertemuan{}, fmt.Errorf("ambil siswa: %w", err)
+	}
+	dataSiswa := make(map[uuid.UUID]sqlc.LockSiswaPertemuanRow, len(siswaRows))
+	for _, row := range siswaRows {
+		dataSiswa[row.ID] = row
+	}
+	totalTarif := decimal.Zero
+	siswa := make([]PertemuanSiswa, 0, len(n.SiswaIDs))
+	for _, id := range n.SiswaIDs {
+		row, ok := dataSiswa[id]
+		if !ok {
+			return Pertemuan{}, &SiswaTidakDitemukan{ID: id}
+		}
+		if !row.IsActive {
+			return Pertemuan{}, &SiswaNonaktif{Nama: row.NamaSiswa}
+		}
+		if row.Tarif == nil {
+			return Pertemuan{}, &SiswaTanpaTarif{Nama: row.NamaSiswa}
+		}
+		siswa = append(siswa, PertemuanSiswa{
+			ID:        uuid.New(),
+			SiswaID:   id,
+			NamaSiswa: row.NamaSiswa,
+			Tarif:     *row.Tarif,
+		})
+		totalTarif = totalTarif.Add(*row.Tarif)
+	}
+
+	totalHonor := decimal.Zero
+	tutor := make([]PertemuanTutor, 0, len(n.Tutor))
+	for _, t := range n.Tutor {
+		tutor = append(tutor, PertemuanTutor{
+			ID:        uuid.New(),
+			TutorID:   t.TutorID,
+			NamaTutor: namaTutor[t.TutorID],
+			Honor:     t.Honor,
+		})
+		totalHonor = totalHonor.Add(t.Honor)
+	}
+	if totalHonor.GreaterThan(totalTarif) {
+		return Pertemuan{}, &HonorMelebihiTotal{TotalHonor: totalHonor, TotalPertemuan: totalTarif}
+	}
+
+	tanggal := pgtype.Date{Time: n.Tanggal, Valid: true}
+	selesaiMenit := n.MulaiMenit + int(n.DurasiMenit)
+
+	bentrokTutor, err := q.CariBentrokTutor(ctx, sqlc.CariBentrokTutorParams{
+		Ids:          tutorIDs,
+		Tanggal:      tanggal,
+		SelesaiMenit: int32(selesaiMenit),
+		MulaiMenit:   int32(n.MulaiMenit),
+	})
+	if err == nil {
+		return Pertemuan{}, jadwalBentrok("pengajar", bentrokTutor.Nama, bentrokTutor.JamMulai, bentrokTutor.DurasiMenit)
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return Pertemuan{}, fmt.Errorf("cek bentrok jadwal pengajar: %w", err)
+	}
+
+	bentrokSiswa, err := q.CariBentrokSiswa(ctx, sqlc.CariBentrokSiswaParams{
+		Ids:          n.SiswaIDs,
+		Tanggal:      tanggal,
+		SelesaiMenit: int32(selesaiMenit),
+		MulaiMenit:   int32(n.MulaiMenit),
+	})
+	if err == nil {
+		return Pertemuan{}, jadwalBentrok("siswa", bentrokSiswa.Nama, bentrokSiswa.JamMulai, bentrokSiswa.DurasiMenit)
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return Pertemuan{}, fmt.Errorf("cek bentrok jadwal siswa: %w", err)
+	}
+
+	id := uuid.New()
+	created, err := q.CreatePertemuan(ctx, sqlc.CreatePertemuanParams{
+		ID:             id,
+		MapelID:        n.MapelID,
+		Tanggal:        tanggal,
+		JamMulai:       pgtype.Time{Microseconds: int64(n.MulaiMenit) * 60_000_000, Valid: true},
+		DurasiMenit:    n.DurasiMenit,
+		Lokasi:         n.Lokasi,
+		Catatan:        n.Catatan,
+		CreatedBy:      n.CreatedBy,
+		TotalPertemuan: totalTarif,
+		BagiHasilTutor: totalHonor,
+	})
+	if err != nil {
+		return Pertemuan{}, fmt.Errorf("simpan pertemuan: %w", err)
+	}
+
+	siswaParams := sqlc.CreatePertemuanSiswaParams{
+		Ids:         make([]uuid.UUID, 0, len(siswa)),
+		PertemuanID: id,
+		SiswaIds:    make([]uuid.UUID, 0, len(siswa)),
+		Tarif:       make([]decimal.Decimal, 0, len(siswa)),
+	}
+	for _, s := range siswa {
+		siswaParams.Ids = append(siswaParams.Ids, s.ID)
+		siswaParams.SiswaIds = append(siswaParams.SiswaIds, s.SiswaID)
+		siswaParams.Tarif = append(siswaParams.Tarif, s.Tarif)
+	}
+	if err := q.CreatePertemuanSiswa(ctx, siswaParams); err != nil {
+		return Pertemuan{}, fmt.Errorf("simpan siswa pertemuan: %w", err)
+	}
+
+	tutorParams := sqlc.CreatePertemuanTutorParams{
+		Ids:         make([]uuid.UUID, 0, len(tutor)),
+		PertemuanID: id,
+		TutorIds:    make([]uuid.UUID, 0, len(tutor)),
+		Honor:       make([]decimal.Decimal, 0, len(tutor)),
+	}
+	for _, t := range tutor {
+		tutorParams.Ids = append(tutorParams.Ids, t.ID)
+		tutorParams.TutorIds = append(tutorParams.TutorIds, t.TutorID)
+		tutorParams.Honor = append(tutorParams.Honor, t.Honor)
+	}
+	if err := q.CreatePertemuanTutor(ctx, tutorParams); err != nil {
+		return Pertemuan{}, fmt.Errorf("simpan pengajar pertemuan: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return Pertemuan{}, fmt.Errorf("commit simpan pertemuan: %w", err)
+	}
+
+	return Pertemuan{
+		ID:             id,
+		MapelID:        n.MapelID,
+		NamaMapel:      mapel.NamaMapel,
+		Tanggal:        n.Tanggal.Format("2006-01-02"),
+		JamMulai:       formatJam(n.MulaiMenit),
+		JamSelesai:     formatJam(selesaiMenit),
+		DurasiMenit:    n.DurasiMenit,
+		Status:         string(created.Status),
+		Lokasi:         n.Lokasi,
+		Catatan:        n.Catatan,
+		TotalPertemuan: totalTarif,
+		BagiHasilTutor: totalHonor,
+		BagiHasilOwner: bagiHasilOwner(created.BagiHasilOwner, totalTarif, totalHonor),
+		Siswa:          siswa,
+		Tutor:          tutor,
+		CreatedAt:      created.CreatedAt.Time,
+	}, nil
+}
+
+func (r *Repository) GetListPertemuan(ctx context.Context, f PertemuanFilter) ([]PertemuanListItem, int64, error) {
+	dari := tanggalOpsional(f.TanggalDari)
+	sampai := tanggalOpsional(f.TanggalSampai)
+
+	rows, err := r.q.ListPertemuan(ctx, sqlc.ListPertemuanParams{
+		TanggalDari:   dari,
+		TanggalSampai: sampai,
+		Status:        f.Status,
+		MapelID:       f.MapelID,
+		Search:        f.Search,
+		UrutanAsc:     f.UrutanAsc,
+		Lim:           f.Paging.Limit(),
+		Off:           f.Paging.Offset(),
+	})
+	if err != nil {
+		return nil, 0, fmt.Errorf("ambil daftar pertemuan: %w", err)
+	}
+
+	total, err := r.q.CountPertemuan(ctx, sqlc.CountPertemuanParams{
+		TanggalDari:   dari,
+		TanggalSampai: sampai,
+		Status:        f.Status,
+		MapelID:       f.MapelID,
+		Search:        f.Search,
+	})
+	if err != nil {
+		return nil, 0, fmt.Errorf("hitung pertemuan: %w", err)
+	}
+
+	list := make([]PertemuanListItem, 0, len(rows))
+	if len(rows) == 0 {
+		return list, total, nil
+	}
+
+	ids := make([]uuid.UUID, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.ID)
+	}
+
+	tutorRows, err := r.q.ListTutorByPertemuan(ctx, ids)
+	if err != nil {
+		return nil, 0, fmt.Errorf("ambil pengajar pertemuan: %w", err)
+	}
+	tutor := make(map[uuid.UUID][]PengajarRingkas, len(rows))
+	for _, row := range tutorRows {
+		tutor[row.PertemuanID] = append(tutor[row.PertemuanID], PengajarRingkas{TutorID: row.ID, NamaTutor: row.Nama})
+	}
+
+	siswaRows, err := r.q.ListSiswaByPertemuan(ctx, ids)
+	if err != nil {
+		return nil, 0, fmt.Errorf("ambil siswa pertemuan: %w", err)
+	}
+	siswa := make(map[uuid.UUID][]SiswaRingkas, len(rows))
+	for _, row := range siswaRows {
+		siswa[row.PertemuanID] = append(siswa[row.PertemuanID], SiswaRingkas{SiswaID: row.ID, NamaSiswa: row.NamaSiswa})
+	}
+
+	for _, row := range rows {
+		mulai := int(row.JamMulai.Microseconds / 60_000_000)
+		lokasi := ""
+		if row.Lokasi != nil {
+			lokasi = *row.Lokasi
+		}
+		t := tutor[row.ID]
+		if t == nil {
+			t = []PengajarRingkas{}
+		}
+		s := siswa[row.ID]
+		if s == nil {
+			s = []SiswaRingkas{}
+		}
+		list = append(list, PertemuanListItem{
+			PertemuanID: row.ID,
+			Status:      string(row.Status),
+			Catatan:     row.Catatan,
+			MapelID:     row.MapelID,
+			NamaMapel:   row.NamaMapel,
+			Lokasi:      lokasi,
+			Tanggal:     row.Tanggal.Time.Format("2006-01-02"),
+			JamMulai:    formatJam(mulai),
+			JamSelesai:  formatJam(mulai + int(row.DurasiMenit)),
+			DurasiMenit: row.DurasiMenit,
+			Tutor:       t,
+			Siswa:       s,
+		})
+	}
+	return list, total, nil
+}
+
+func (r *Repository) GetDetailPertemuan(ctx context.Context, id uuid.UUID) (DetailPertemuan, error) {
+	tx, err := r.db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return DetailPertemuan{}, fmt.Errorf("mulai transaksi detail pertemuan: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	detail, err := bacaDetail(ctx, r.q.WithTx(tx), id)
+	if err != nil {
+		return DetailPertemuan{}, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return DetailPertemuan{}, fmt.Errorf("commit detail pertemuan: %w", err)
+	}
+	return detail, nil
+}
+
+func bacaDetail(ctx context.Context, q *sqlc.Queries, id uuid.UUID) (DetailPertemuan, error) {
+	row, err := q.GetPertemuan(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return DetailPertemuan{}, ErrPertemuanTidakDitemukan
+	}
+	if err != nil {
+		return DetailPertemuan{}, fmt.Errorf("ambil pertemuan: %w", err)
+	}
+
+	siswaRows, err := q.ListSiswaDetailPertemuan(ctx, id)
+	if err != nil {
+		return DetailPertemuan{}, fmt.Errorf("ambil siswa pertemuan: %w", err)
+	}
+
+	tutorRows, err := q.ListTutorDetailPertemuan(ctx, id)
+	if err != nil {
+		return DetailPertemuan{}, fmt.Errorf("ambil pengajar pertemuan: %w", err)
+	}
+
+	materiRows, err := q.ListMateriDetailPertemuan(ctx, id)
+	if err != nil {
+		return DetailPertemuan{}, fmt.Errorf("ambil materi pertemuan: %w", err)
+	}
+
+	tujuanRows, err := q.ListTujuanDetailPertemuan(ctx, id)
+	if err != nil {
+		return DetailPertemuan{}, fmt.Errorf("ambil tujuan materi pertemuan: %w", err)
+	}
+
+	mulai := int(row.JamMulai.Microseconds / 60_000_000)
+	lokasi := ""
+	if row.Lokasi != nil {
+		lokasi = *row.Lokasi
+	}
+	var pembuat *Pembuat
+	if row.CreatedBy != nil {
+		nama := ""
+		if row.NamaPembuat != nil {
+			nama = *row.NamaPembuat
+		}
+		pembuat = &Pembuat{UserID: *row.CreatedBy, Nama: nama}
+	}
+
+	detail := DetailPertemuan{
+		Pertemuan: InfoPertemuan{
+			PertemuanID:    row.ID,
+			MapelID:        row.MapelID,
+			NamaMapel:      row.NamaMapel,
+			Tanggal:        row.Tanggal.Time.Format("2006-01-02"),
+			JamMulai:       formatJam(mulai),
+			JamSelesai:     formatJam(mulai + int(row.DurasiMenit)),
+			DurasiMenit:    row.DurasiMenit,
+			Status:         string(row.Status),
+			Lokasi:         lokasi,
+			Catatan:        row.Catatan,
+			TotalPertemuan: row.TotalPertemuan,
+			BagiHasilTutor: row.BagiHasilTutor,
+			BagiHasilOwner: bagiHasilOwner(row.BagiHasilOwner, row.TotalPertemuan, row.BagiHasilTutor),
+			DibuatOleh:     pembuat,
+			DiperbaruiPada: row.UpdatedAt.Time,
+		},
+		Siswa:  make([]DetailSiswa, 0, len(siswaRows)),
+		Tutor:  make([]DetailTutor, 0, len(tutorRows)),
+		Materi: susunMateri(materiRows, tujuanRows),
+	}
+
+	for _, s := range siswaRows {
+		detail.Siswa = append(detail.Siswa, DetailSiswa{
+			PertemuanSiswaID: s.ID,
+			SiswaID:          s.SiswaID,
+			NamaSiswa:        s.NamaSiswa,
+			Kehadiran:        s.IsHadir,
+			Tarif:            s.Tarif,
+			BiayaTambahan:    s.BiayaTambahan,
+			Catatan:          s.Catatan,
+		})
+	}
+
+	for _, t := range tutorRows {
+		total := t.Honor.Add(t.HonorTambahan)
+		if t.TotalHonor != nil {
+			total = *t.TotalHonor
+		}
+		detail.Tutor = append(detail.Tutor, DetailTutor{
+			PertemuanTutorID: t.ID,
+			TutorID:          t.TutorID,
+			NamaTutor:        t.Nama,
+			Honor:            t.Honor,
+			HonorTambahan:    t.HonorTambahan,
+			TotalHonor:       total,
+		})
+	}
+
+	return detail, nil
+}
+
+func (r *Repository) TambahSiswaPertemuan(ctx context.Context, id uuid.UUID, siswaIDs []uuid.UUID) (DetailPertemuan, error) {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return DetailPertemuan{}, fmt.Errorf("mulai transaksi tambah siswa pertemuan: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	q := r.q.WithTx(tx)
+
+	pertemuan, err := q.LockPertemuanUntukUbah(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return DetailPertemuan{}, ErrPertemuanTidakDitemukan
+	}
+	if err != nil {
+		return DetailPertemuan{}, fmt.Errorf("kunci pertemuan: %w", err)
+	}
+	if pertemuan.Status == sqlc.StatusPertemuanEnumBatal {
+		return DetailPertemuan{}, ErrPertemuanBatal
+	}
+
+	terdaftar, err := q.ListSiswaIDPertemuan(ctx, id)
+	if err != nil {
+		return DetailPertemuan{}, fmt.Errorf("ambil siswa pertemuan: %w", err)
+	}
+	sudahAda := make(map[uuid.UUID]struct{}, len(terdaftar))
+	for _, sid := range terdaftar {
+		sudahAda[sid] = struct{}{}
+	}
+
+	siswaRows, err := q.LockSiswaPertemuan(ctx, sqlc.LockSiswaPertemuanParams{
+		MapelID: pertemuan.MapelID,
+		Ids:     siswaIDs,
+	})
+	if err != nil {
+		return DetailPertemuan{}, fmt.Errorf("ambil siswa: %w", err)
+	}
+	dataSiswa := make(map[uuid.UUID]sqlc.LockSiswaPertemuanRow, len(siswaRows))
+	for _, row := range siswaRows {
+		dataSiswa[row.ID] = row
+	}
+
+	params := sqlc.CreatePertemuanSiswaParams{
+		Ids:         make([]uuid.UUID, 0, len(siswaIDs)),
+		PertemuanID: id,
+		SiswaIds:    make([]uuid.UUID, 0, len(siswaIDs)),
+		Tarif:       make([]decimal.Decimal, 0, len(siswaIDs)),
+	}
+	for _, sid := range siswaIDs {
+		row, ok := dataSiswa[sid]
+		if !ok {
+			return DetailPertemuan{}, &SiswaTidakDitemukan{ID: sid}
+		}
+		if _, ok := sudahAda[sid]; ok {
+			return DetailPertemuan{}, &SiswaSudahAda{Nama: row.NamaSiswa}
+		}
+		if !row.IsActive {
+			return DetailPertemuan{}, &SiswaNonaktif{Nama: row.NamaSiswa}
+		}
+		if row.Tarif == nil {
+			return DetailPertemuan{}, &SiswaTanpaTarif{Nama: row.NamaSiswa}
+		}
+		params.Ids = append(params.Ids, uuid.New())
+		params.SiswaIds = append(params.SiswaIds, sid)
+		params.Tarif = append(params.Tarif, *row.Tarif)
+	}
+
+	if len(terdaftar)+len(siswaIDs) > maksSiswa {
+		return DetailPertemuan{}, ErrSiswaMelebihiBatas
+	}
+
+	mulai := int(pertemuan.JamMulai.Microseconds / 60_000_000)
+	bentrok, err := q.CariBentrokSiswa(ctx, sqlc.CariBentrokSiswaParams{
+		Ids:          siswaIDs,
+		Tanggal:      pertemuan.Tanggal,
+		SelesaiMenit: int32(mulai + int(pertemuan.DurasiMenit)),
+		MulaiMenit:   int32(mulai),
+	})
+	if err == nil {
+		return DetailPertemuan{}, jadwalBentrok("siswa", bentrok.Nama, bentrok.JamMulai, bentrok.DurasiMenit)
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return DetailPertemuan{}, fmt.Errorf("cek bentrok jadwal siswa: %w", err)
+	}
+
+	if err := q.CreatePertemuanSiswa(ctx, params); err != nil {
+		return DetailPertemuan{}, fmt.Errorf("simpan siswa pertemuan: %w", err)
+	}
+
+	if err := q.HitungRingkasanPertemuan(ctx, id); err != nil {
+		return DetailPertemuan{}, fmt.Errorf("hitung ringkasan pertemuan: %w", err)
+	}
+
+	detail, err := bacaDetail(ctx, q, id)
+	if err != nil {
+		return DetailPertemuan{}, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return DetailPertemuan{}, fmt.Errorf("commit tambah siswa pertemuan: %w", err)
+	}
+	return detail, nil
+}
+
+func (r *Repository) HapusSiswaPertemuan(ctx context.Context, id, siswaID uuid.UUID) (DetailPertemuan, error) {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return DetailPertemuan{}, fmt.Errorf("mulai transaksi hapus siswa pertemuan: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	q := r.q.WithTx(tx)
+
+	pertemuan, err := q.LockPertemuanUntukUbah(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return DetailPertemuan{}, ErrPertemuanTidakDitemukan
+	}
+	if err != nil {
+		return DetailPertemuan{}, fmt.Errorf("kunci pertemuan: %w", err)
+	}
+	if pertemuan.Status == sqlc.StatusPertemuanEnumBatal {
+		return DetailPertemuan{}, ErrPertemuanBatal
+	}
+
+	ps, err := q.GetPertemuanSiswaUntukHapus(ctx, sqlc.GetPertemuanSiswaUntukHapusParams{
+		PertemuanID: id,
+		SiswaID:     siswaID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return DetailPertemuan{}, ErrSiswaTidakTerdaftar
+	}
+	if err != nil {
+		return DetailPertemuan{}, fmt.Errorf("ambil siswa pertemuan: %w", err)
+	}
+	if ps.SudahDitagih {
+		return DetailPertemuan{}, &SiswaSudahDitagih{Nama: ps.NamaSiswa}
+	}
+	if ps.SudahDinilai {
+		return DetailPertemuan{}, &SiswaSudahDinilai{Nama: ps.NamaSiswa}
+	}
+	if ps.JumlahSiswa <= 1 {
+		return DetailPertemuan{}, ErrSiswaTerakhir
+	}
+
+	err = q.HapusPertemuanSiswa(ctx, ps.ID)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23503" && pgErr.ConstraintName == "tagihan_item_pertemuan_siswa_id_fkey" {
+		return DetailPertemuan{}, &SiswaSudahDitagih{Nama: ps.NamaSiswa}
+	}
+	if err != nil {
+		return DetailPertemuan{}, fmt.Errorf("hapus siswa pertemuan: %w", err)
+	}
+
+	if err := q.HitungRingkasanPertemuan(ctx, id); err != nil {
+		return DetailPertemuan{}, fmt.Errorf("hitung ringkasan pertemuan: %w", err)
+	}
+
+	detail, err := bacaDetail(ctx, q, id)
+	if err != nil {
+		return DetailPertemuan{}, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return DetailPertemuan{}, fmt.Errorf("commit hapus siswa pertemuan: %w", err)
+	}
+	return detail, nil
+}
+
+func (r *Repository) UbahSiswaPertemuan(ctx context.Context, u UbahSiswa) (DetailPertemuan, error) {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return DetailPertemuan{}, fmt.Errorf("mulai transaksi ubah siswa pertemuan: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	q := r.q.WithTx(tx)
+
+	pertemuan, err := q.LockPertemuanUntukUbah(ctx, u.PertemuanID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return DetailPertemuan{}, ErrPertemuanTidakDitemukan
+	}
+	if err != nil {
+		return DetailPertemuan{}, fmt.Errorf("kunci pertemuan: %w", err)
+	}
+	if pertemuan.Status == sqlc.StatusPertemuanEnumBatal {
+		return DetailPertemuan{}, ErrPertemuanBatal
+	}
+
+	ps, err := q.GetPertemuanSiswaUntukUbah(ctx, sqlc.GetPertemuanSiswaUntukUbahParams{
+		PertemuanID: u.PertemuanID,
+		SiswaID:     u.SiswaID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return DetailPertemuan{}, ErrSiswaTidakTerdaftar
+	}
+	if err != nil {
+		return DetailPertemuan{}, fmt.Errorf("ambil siswa pertemuan: %w", err)
+	}
+	if ps.SudahDitagih {
+		return DetailPertemuan{}, &SiswaSudahDitagih{Nama: ps.NamaSiswa}
+	}
+	if ps.SudahDinilai {
+		return DetailPertemuan{}, &SiswaSudahDinilai{Nama: ps.NamaSiswa}
+	}
+	u, err = biayaSesuaiKehadiran(u, ps)
+	if err != nil {
+		return DetailPertemuan{}, err
+	}
+
+	err = q.UbahPertemuanSiswa(ctx, sqlc.UbahPertemuanSiswaParams{
+		SetKehadiran:     u.SetKehadiran,
+		Kehadiran:        u.Kehadiran,
+		SetBiayaTambahan: u.SetBiayaTambahan,
+		BiayaTambahan:    u.BiayaTambahan,
+		SetCatatan:       u.SetCatatan,
+		Catatan:          u.Catatan,
+		ID:               ps.ID,
+	})
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23514" && pgErr.ConstraintName == "pertemuan_siswa_tarif_biaya_check" {
+		return DetailPertemuan{}, &BiayaMelebihiTarif{Nama: ps.NamaSiswa, Tarif: ps.Tarif}
+	}
+	if err != nil {
+		return DetailPertemuan{}, fmt.Errorf("ubah siswa pertemuan: %w", err)
+	}
+
+	if err := q.HitungRingkasanPertemuan(ctx, u.PertemuanID); err != nil {
+		return DetailPertemuan{}, fmt.Errorf("hitung ringkasan pertemuan: %w", err)
+	}
+
+	detail, err := bacaDetail(ctx, q, u.PertemuanID)
+	if err != nil {
+		return DetailPertemuan{}, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return DetailPertemuan{}, fmt.Errorf("commit ubah siswa pertemuan: %w", err)
+	}
+	return detail, nil
+}
+
+func biayaSesuaiKehadiran(u UbahSiswa, ps sqlc.GetPertemuanSiswaUntukUbahRow) (UbahSiswa, error) {
+	hadir := ps.IsHadir
+	if u.SetKehadiran {
+		hadir = u.Kehadiran
+	}
+	if !hadir {
+		if u.SetBiayaTambahan && !u.BiayaTambahan.IsZero() {
+			return UbahSiswa{}, &BiayaSaatTidakHadir{Nama: ps.NamaSiswa}
+		}
+		u.SetBiayaTambahan = true
+		u.BiayaTambahan = decimal.Zero
+	}
+	if u.SetBiayaTambahan && ps.Tarif.Add(u.BiayaTambahan).IsNegative() {
+		return UbahSiswa{}, &BiayaMelebihiTarif{Nama: ps.NamaSiswa, Tarif: ps.Tarif}
+	}
+	return u, nil
+}
+
+func (r *Repository) UbahTutorPertemuan(ctx context.Context, u UbahTutor) (DetailPertemuan, error) {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return DetailPertemuan{}, fmt.Errorf("mulai transaksi ubah honor pengajar: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	q := r.q.WithTx(tx)
+
+	pertemuan, err := q.LockPertemuanUntukUbah(ctx, u.PertemuanID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return DetailPertemuan{}, ErrPertemuanTidakDitemukan
+	}
+	if err != nil {
+		return DetailPertemuan{}, fmt.Errorf("kunci pertemuan: %w", err)
+	}
+	if pertemuan.Status == sqlc.StatusPertemuanEnumBatal {
+		return DetailPertemuan{}, ErrPertemuanBatal
+	}
+
+	pt, err := q.GetPertemuanTutorUntukUbah(ctx, sqlc.GetPertemuanTutorUntukUbahParams{
+		PertemuanID: u.PertemuanID,
+		TutorID:     u.TutorID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return DetailPertemuan{}, ErrTutorTidakTerdaftar
+	}
+	if err != nil {
+		return DetailPertemuan{}, fmt.Errorf("ambil pengajar pertemuan: %w", err)
+	}
+	if pt.SudahDiproses {
+		return DetailPertemuan{}, &HonorTutorSudahDiproses{Nama: pt.Nama}
+	}
+
+	if err := cekHonorTutor(u, pt); err != nil {
+		return DetailPertemuan{}, err
+	}
+
+	err = q.UbahPertemuanTutor(ctx, sqlc.UbahPertemuanTutorParams{
+		SetHonor:         u.SetHonor,
+		Honor:            u.Honor,
+		SetHonorTambahan: u.SetHonorTambahan,
+		HonorTambahan:    u.HonorTambahan,
+		ID:               pt.ID,
+	})
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23514" && pgErr.ConstraintName == "pertemuan_tutor_total_honor_check" {
+		return DetailPertemuan{}, &TotalHonorMinus{Nama: pt.Nama}
+	}
+	if err != nil {
+		return DetailPertemuan{}, fmt.Errorf("ubah honor pengajar: %w", err)
+	}
+
+	if err := q.HitungRingkasanPertemuan(ctx, u.PertemuanID); err != nil {
+		return DetailPertemuan{}, fmt.Errorf("hitung ringkasan pertemuan: %w", err)
+	}
+
+	detail, err := bacaDetail(ctx, q, u.PertemuanID)
+	if err != nil {
+		return DetailPertemuan{}, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return DetailPertemuan{}, fmt.Errorf("commit ubah honor pengajar: %w", err)
+	}
+	return detail, nil
+}
+
+func (r *Repository) TambahTutorPertemuan(ctx context.Context, id uuid.UUID, tutor []NewTutor) (DetailPertemuan, error) {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return DetailPertemuan{}, fmt.Errorf("mulai transaksi tambah pengajar pertemuan: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	q := r.q.WithTx(tx)
+
+	pertemuan, err := q.LockPertemuanUntukUbah(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return DetailPertemuan{}, ErrPertemuanTidakDitemukan
+	}
+	if err != nil {
+		return DetailPertemuan{}, fmt.Errorf("kunci pertemuan: %w", err)
+	}
+	if pertemuan.Status == sqlc.StatusPertemuanEnumBatal {
+		return DetailPertemuan{}, ErrPertemuanBatal
+	}
+
+	terdaftar, err := q.ListTutorIDPertemuan(ctx, id)
+	if err != nil {
+		return DetailPertemuan{}, fmt.Errorf("ambil pengajar pertemuan: %w", err)
+	}
+	sudahAda := make(map[uuid.UUID]struct{}, len(terdaftar))
+	for _, tid := range terdaftar {
+		sudahAda[tid] = struct{}{}
+	}
+
+	tutorIDs := make([]uuid.UUID, 0, len(tutor))
+	for _, t := range tutor {
+		tutorIDs = append(tutorIDs, t.TutorID)
+	}
+	tutorRows, err := q.LockTutorPertemuan(ctx, sqlc.LockTutorPertemuanParams{
+		MapelID: pertemuan.MapelID,
+		Ids:     tutorIDs,
+	})
+	if err != nil {
+		return DetailPertemuan{}, fmt.Errorf("ambil pengajar: %w", err)
+	}
+	namaTutor := make(map[uuid.UUID]string, len(tutorRows))
+	for _, row := range tutorRows {
+		namaTutor[row.ID] = row.Nama
+	}
+
+	params := sqlc.CreatePertemuanTutorParams{
+		Ids:         make([]uuid.UUID, 0, len(tutor)),
+		PertemuanID: id,
+		TutorIds:    make([]uuid.UUID, 0, len(tutor)),
+		Honor:       make([]decimal.Decimal, 0, len(tutor)),
+	}
+	totalHonor := pertemuan.BagiHasilTutor
+	for _, t := range tutor {
+		nama, ok := namaTutor[t.TutorID]
+		if !ok {
+			return DetailPertemuan{}, &PengajarTidakValid{ID: t.TutorID}
+		}
+		if _, ok := sudahAda[t.TutorID]; ok {
+			return DetailPertemuan{}, &TutorSudahAda{Nama: nama}
+		}
+		params.Ids = append(params.Ids, uuid.New())
+		params.TutorIds = append(params.TutorIds, t.TutorID)
+		params.Honor = append(params.Honor, t.Honor)
+		totalHonor = totalHonor.Add(t.Honor)
+	}
+
+	if len(terdaftar)+len(tutor) > maksPengajar {
+		return DetailPertemuan{}, ErrPengajarMelebihiBatas
+	}
+	if totalHonor.GreaterThan(pertemuan.TotalPertemuan) {
+		return DetailPertemuan{}, &HonorMelebihiTotal{TotalHonor: totalHonor, TotalPertemuan: pertemuan.TotalPertemuan}
+	}
+
+	mulai := int(pertemuan.JamMulai.Microseconds / 60_000_000)
+	bentrok, err := q.CariBentrokTutor(ctx, sqlc.CariBentrokTutorParams{
+		Ids:          tutorIDs,
+		Tanggal:      pertemuan.Tanggal,
+		SelesaiMenit: int32(mulai + int(pertemuan.DurasiMenit)),
+		MulaiMenit:   int32(mulai),
+	})
+	if err == nil {
+		return DetailPertemuan{}, jadwalBentrok("pengajar", bentrok.Nama, bentrok.JamMulai, bentrok.DurasiMenit)
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return DetailPertemuan{}, fmt.Errorf("cek bentrok jadwal pengajar: %w", err)
+	}
+
+	if err := q.CreatePertemuanTutor(ctx, params); err != nil {
+		return DetailPertemuan{}, fmt.Errorf("simpan pengajar pertemuan: %w", err)
+	}
+
+	if err := q.HitungRingkasanPertemuan(ctx, id); err != nil {
+		return DetailPertemuan{}, fmt.Errorf("hitung ringkasan pertemuan: %w", err)
+	}
+
+	detail, err := bacaDetail(ctx, q, id)
+	if err != nil {
+		return DetailPertemuan{}, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return DetailPertemuan{}, fmt.Errorf("commit tambah pengajar pertemuan: %w", err)
+	}
+	return detail, nil
+}
+
+func (r *Repository) HapusTutorPertemuan(ctx context.Context, id, tutorID uuid.UUID) (DetailPertemuan, error) {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return DetailPertemuan{}, fmt.Errorf("mulai transaksi hapus pengajar pertemuan: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	q := r.q.WithTx(tx)
+
+	pertemuan, err := q.LockPertemuanUntukUbah(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return DetailPertemuan{}, ErrPertemuanTidakDitemukan
+	}
+	if err != nil {
+		return DetailPertemuan{}, fmt.Errorf("kunci pertemuan: %w", err)
+	}
+	if pertemuan.Status == sqlc.StatusPertemuanEnumBatal {
+		return DetailPertemuan{}, ErrPertemuanBatal
+	}
+
+	pt, err := q.GetPertemuanTutorUntukHapus(ctx, sqlc.GetPertemuanTutorUntukHapusParams{
+		PertemuanID: id,
+		TutorID:     tutorID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return DetailPertemuan{}, ErrTutorTidakTerdaftar
+	}
+	if err != nil {
+		return DetailPertemuan{}, fmt.Errorf("ambil pengajar pertemuan: %w", err)
+	}
+	if pt.SudahDiproses {
+		return DetailPertemuan{}, &HonorTutorSudahDiproses{Nama: pt.Nama}
+	}
+	if pt.SudahMenilai {
+		return DetailPertemuan{}, &PengajarSudahMenilai{Nama: pt.Nama}
+	}
+	if pt.JumlahTutor <= 1 {
+		return DetailPertemuan{}, ErrPengajarTerakhir
+	}
+
+	err = q.HapusPertemuanTutor(ctx, pt.ID)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23503" && pgErr.ConstraintName == "honor_item_pertemuan_tutor_id_fkey" {
+		return DetailPertemuan{}, &HonorTutorSudahDiproses{Nama: pt.Nama}
+	}
+	if err != nil {
+		return DetailPertemuan{}, fmt.Errorf("hapus pengajar pertemuan: %w", err)
+	}
+
+	if err := q.HitungRingkasanPertemuan(ctx, id); err != nil {
+		return DetailPertemuan{}, fmt.Errorf("hitung ringkasan pertemuan: %w", err)
+	}
+
+	detail, err := bacaDetail(ctx, q, id)
+	if err != nil {
+		return DetailPertemuan{}, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return DetailPertemuan{}, fmt.Errorf("commit hapus pengajar pertemuan: %w", err)
+	}
+	return detail, nil
+}
+
+func cekHonorTutor(u UbahTutor, pt sqlc.GetPertemuanTutorUntukUbahRow) error {
+	honor := pt.Honor
+	if u.SetHonor {
+		honor = u.Honor
+	}
+	tambahan := pt.HonorTambahan
+	if u.SetHonorTambahan {
+		tambahan = u.HonorTambahan
+	}
+	total := honor.Add(tambahan)
+	if total.IsNegative() {
+		return &TotalHonorMinus{Nama: pt.Nama}
+	}
+	semua := pt.TotalHonorLain.Add(total)
+	if semua.GreaterThan(pt.TotalPertemuan) {
+		return &HonorMelebihiTotal{TotalHonor: semua, TotalPertemuan: pt.TotalPertemuan}
+	}
+	return nil
+}
+
+func (r *Repository) SimpanMateriPertemuan(ctx context.Context, a Aktor, id uuid.UUID, materiIDs []int64) ([]DetailMateri, error) {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("mulai transaksi simpan materi pertemuan: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	q := r.q.WithTx(tx)
+
+	pertemuan, err := q.LockPertemuanUntukMateri(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrPertemuanTidakDitemukan
+	}
+	if err != nil {
+		return nil, fmt.Errorf("kunci pertemuan: %w", err)
+	}
+	if !a.IsOwner {
+		tutorIDs, err := q.ListTutorIDPertemuan(ctx, id)
+		if err != nil {
+			return nil, fmt.Errorf("cek pengajar pertemuan: %w", err)
+		}
+		if !slices.Contains(tutorIDs, a.UserID) {
+			return nil, ErrBukanPengajarPertemuan
+		}
+	}
+	if pertemuan.Status == sqlc.StatusPertemuanEnumBatal {
+		return nil, ErrPertemuanBatal
+	}
+
+	if len(materiIDs) > 0 {
+		rows, err := q.ListMateriUntukPertemuan(ctx, sqlc.ListMateriUntukPertemuanParams{
+			PertemuanID: id,
+			Ids:         materiIDs,
+			MapelID:     pertemuan.MapelID,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("ambil materi: %w", err)
+		}
+		dataMateri := make(map[int64]sqlc.ListMateriUntukPertemuanRow, len(rows))
+		for _, row := range rows {
+			dataMateri[row.ID] = row
+		}
+		for _, materiID := range materiIDs {
+			row, ok := dataMateri[materiID]
+			if !ok {
+				return nil, &MateriTidakValid{ID: materiID}
+			}
+			if !row.IsActive && !row.SudahTerpasang {
+				return nil, &MateriNonaktif{Topik: row.Topik}
+			}
+		}
+	}
+
+	if err := q.HapusMateriPertemuan(ctx, id); err != nil {
+		return nil, fmt.Errorf("hapus materi pertemuan lama: %w", err)
+	}
+
+	if len(materiIDs) > 0 {
+		urutan := make([]int16, 0, len(materiIDs))
+		for i := range materiIDs {
+			urutan = append(urutan, int16(i+1))
+		}
+		if err := q.TambahMateriPertemuan(ctx, sqlc.TambahMateriPertemuanParams{
+			PertemuanID: id,
+			MateriIds:   materiIDs,
+			MapelID:     pertemuan.MapelID,
+			Urutan:      urutan,
+		}); err != nil {
+			return nil, fmt.Errorf("simpan materi pertemuan: %w", err)
+		}
+	}
+
+	materiRows, err := q.ListMateriDetailPertemuan(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("ambil materi pertemuan: %w", err)
+	}
+	tujuanRows, err := q.ListTujuanDetailPertemuan(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("ambil tujuan materi pertemuan: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("commit simpan materi pertemuan: %w", err)
+	}
+	return susunMateri(materiRows, tujuanRows), nil
+}
+
+func susunMateri(materiRows []sqlc.ListMateriDetailPertemuanRow, tujuanRows []sqlc.ListTujuanDetailPertemuanRow) []DetailMateri {
+	tujuan := make(map[int64][]DetailTujuan, len(materiRows))
+	for _, t := range tujuanRows {
+		tujuan[t.MateriID] = append(tujuan[t.MateriID], DetailTujuan{
+			TujuanID:     t.ID,
+			TujuanMateri: t.Deskripsi,
+			Urutan:       t.Urutan,
+		})
+	}
+
+	materi := make([]DetailMateri, 0, len(materiRows))
+	for _, m := range materiRows {
+		tj := tujuan[m.MateriID]
+		if tj == nil {
+			tj = []DetailTujuan{}
+		}
+		materi = append(materi, DetailMateri{
+			MateriID:  m.MateriID,
+			Topik:     m.Topik,
+			Deskripsi: m.Deskripsi,
+			Urutan:    m.Urutan,
+			Tujuan:    tj,
+		})
+	}
+	return materi
+}
+
+func tanggalOpsional(t *time.Time) pgtype.Date {
+	if t == nil {
+		return pgtype.Date{}
+	}
+	return pgtype.Date{Time: *t, Valid: true}
+}
+
+func bagiHasilOwner(dariDB *decimal.Decimal, total, tutor decimal.Decimal) decimal.Decimal {
+	if dariDB != nil {
+		return *dariDB
+	}
+	return total.Sub(tutor)
+}
+
+func jadwalBentrok(jenis, nama string, jamMulai pgtype.Time, durasi int16) *JadwalBentrok {
+	mulai := int(jamMulai.Microseconds / 60_000_000)
+	return &JadwalBentrok{
+		Jenis:   jenis,
+		Nama:    nama,
+		Mulai:   formatJam(mulai),
+		Selesai: formatJam(mulai + int(durasi)),
+	}
+}
+
+func formatJam(menit int) string {
+	return fmt.Sprintf("%02d:%02d", menit/60, menit%60)
+}

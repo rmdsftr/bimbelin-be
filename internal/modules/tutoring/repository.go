@@ -4,12 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"bimbelin/internal/platform/database/sqlc"
+	"bimbelin/internal/platform/pagination"
 )
 
 type Repository struct {
@@ -143,4 +146,140 @@ func (r *Repository) HapusTutorMapel(ctx context.Context, mapelID int64, userID 
 		return ErrPengajarTidakTerdaftar
 	}
 	return nil
+}
+
+func (r *Repository) GetListPertemuanTutor(ctx context.Context, f PertemuanTutorFilter) ([]PertemuanTutor, int64, error) {
+	dari := tanggalOpsional(f.TanggalDari)
+	sampai := tanggalOpsional(f.TanggalSampai)
+
+	rows, err := r.q.ListPertemuanTutor(ctx, sqlc.ListPertemuanTutorParams{
+		TutorID:       f.TutorID,
+		TanggalDari:   dari,
+		TanggalSampai: sampai,
+		Status:        f.Status,
+		MapelID:       f.MapelID,
+		Search:        f.Search,
+		UrutanAsc:     f.UrutanAsc,
+		Lim:           f.Paging.Limit(),
+		Off:           f.Paging.Offset(),
+	})
+	if err != nil {
+		return nil, 0, fmt.Errorf("ambil daftar pertemuan pengajar: %w", err)
+	}
+
+	total, err := r.q.CountPertemuanTutor(ctx, sqlc.CountPertemuanTutorParams{
+		TutorID:       f.TutorID,
+		TanggalDari:   dari,
+		TanggalSampai: sampai,
+		Status:        f.Status,
+		MapelID:       f.MapelID,
+		Search:        f.Search,
+	})
+	if err != nil {
+		return nil, 0, fmt.Errorf("hitung pertemuan pengajar: %w", err)
+	}
+
+	list := make([]PertemuanTutor, 0, len(rows))
+	if len(rows) == 0 {
+		return list, total, nil
+	}
+
+	ids := make([]uuid.UUID, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.ID)
+	}
+
+	tutorRows, err := r.q.ListTutorByPertemuan(ctx, ids)
+	if err != nil {
+		return nil, 0, fmt.Errorf("ambil pengajar pertemuan: %w", err)
+	}
+	tutor := make(map[uuid.UUID][]PengajarPertemuan, len(rows))
+	for _, row := range tutorRows {
+		tutor[row.PertemuanID] = append(tutor[row.PertemuanID], PengajarPertemuan{TutorID: row.ID, NamaTutor: row.Nama})
+	}
+
+	siswaRows, err := r.q.ListSiswaByPertemuan(ctx, ids)
+	if err != nil {
+		return nil, 0, fmt.Errorf("ambil siswa pertemuan: %w", err)
+	}
+	siswa := make(map[uuid.UUID][]SiswaPertemuan, len(rows))
+	for _, row := range siswaRows {
+		siswa[row.PertemuanID] = append(siswa[row.PertemuanID], SiswaPertemuan{SiswaID: row.ID, NamaSiswa: row.NamaSiswa})
+	}
+
+	for _, row := range rows {
+		mulai := int(row.JamMulai.Microseconds / 60_000_000)
+		lokasi := ""
+		if row.Lokasi != nil {
+			lokasi = *row.Lokasi
+		}
+		t := tutor[row.ID]
+		if t == nil {
+			t = []PengajarPertemuan{}
+		}
+		sw := siswa[row.ID]
+		if sw == nil {
+			sw = []SiswaPertemuan{}
+		}
+		list = append(list, PertemuanTutor{
+			PertemuanID: row.ID,
+			Status:      string(row.Status),
+			Catatan:     row.Catatan,
+			MapelID:     row.MapelID,
+			NamaMapel:   row.NamaMapel,
+			Lokasi:      lokasi,
+			Tanggal:     row.Tanggal.Time.Format("2006-01-02"),
+			JamMulai:    formatJam(mulai),
+			JamSelesai:  formatJam(mulai + int(row.DurasiMenit)),
+			DurasiMenit: row.DurasiMenit,
+			Tutor:       t,
+			Siswa:       sw,
+		})
+	}
+	return list, total, nil
+}
+
+func (r *Repository) PengajarAda(ctx context.Context, id uuid.UUID) (bool, error) {
+	ada, err := r.q.PengajarAda(ctx, id)
+	if err != nil {
+		return false, fmt.Errorf("cek pengajar: %w", err)
+	}
+	return ada, nil
+}
+
+func (r *Repository) GetListMapelPengajar(ctx context.Context, tutorID uuid.UUID, paging pagination.Params) ([]MapelPengajar, int64, error) {
+	rows, err := r.q.ListMapelByTutor(ctx, sqlc.ListMapelByTutorParams{
+		TutorID: tutorID,
+		Lim:     paging.Limit(),
+		Off:     paging.Offset(),
+	})
+	if err != nil {
+		return nil, 0, fmt.Errorf("ambil daftar mapel pengajar: %w", err)
+	}
+
+	total, err := r.q.CountMapelByTutor(ctx, tutorID)
+	if err != nil {
+		return nil, 0, fmt.Errorf("hitung mapel pengajar: %w", err)
+	}
+
+	list := make([]MapelPengajar, 0, len(rows))
+	for _, row := range rows {
+		list = append(list, MapelPengajar{
+			ID:          row.ID,
+			NamaMapel:   row.NamaMapel,
+			TotalMateri: row.TotalMateri,
+		})
+	}
+	return list, total, nil
+}
+
+func tanggalOpsional(t *time.Time) pgtype.Date {
+	if t == nil {
+		return pgtype.Date{}
+	}
+	return pgtype.Date{Time: *t, Valid: true}
+}
+
+func formatJam(menit int) string {
+	return fmt.Sprintf("%02d:%02d", menit/60, menit%60)
 }

@@ -9,7 +9,22 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
+
+const countMapelByTutor = `-- name: CountMapelByTutor :one
+SELECT COUNT(*)
+FROM mapel_tutor tm
+JOIN mapel m ON m.id = tm.mapel_id
+WHERE tm.user_id = $1::uuid AND m.is_active
+`
+
+func (q *Queries) CountMapelByTutor(ctx context.Context, tutorID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countMapelByTutor, tutorID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
 
 const countMapelTutor = `-- name: CountMapelTutor :one
 SELECT COUNT(*)
@@ -40,6 +55,50 @@ func (q *Queries) CountMapelTutor(ctx context.Context, arg CountMapelTutorParams
 	return count, err
 }
 
+const countPertemuanTutor = `-- name: CountPertemuanTutor :one
+SELECT COUNT(*)
+FROM pertemuan p
+JOIN pertemuan_tutor tp ON tp.pertemuan_id = p.id AND tp.tutor_id = $1::uuid
+JOIN mapel m ON m.id = p.mapel_id
+WHERE ($2::date IS NULL OR p.tanggal >= $2::date)
+  AND ($3::date IS NULL OR p.tanggal <= $3::date)
+  AND ($4::text[] IS NULL OR p.status::text = ANY($4::text[]))
+  AND ($5::bigint IS NULL OR p.mapel_id = $5::bigint)
+  AND ($6::text IS NULL
+    OR m.nama_mapel ILIKE '%' || $6::text || '%'
+    OR EXISTS (
+        SELECT 1 FROM pertemuan_siswa ps JOIN siswa s ON s.id = ps.siswa_id
+        WHERE ps.pertemuan_id = p.id AND s.nama_siswa ILIKE '%' || $6::text || '%'
+    )
+    OR EXISTS (
+        SELECT 1 FROM pertemuan_tutor pt JOIN users u ON u.id = pt.tutor_id
+        WHERE pt.pertemuan_id = p.id AND u.nama ILIKE '%' || $6::text || '%'
+    ))
+`
+
+type CountPertemuanTutorParams struct {
+	TutorID       uuid.UUID   `json:"tutor_id"`
+	TanggalDari   pgtype.Date `json:"tanggal_dari"`
+	TanggalSampai pgtype.Date `json:"tanggal_sampai"`
+	Status        []string    `json:"status"`
+	MapelID       *int64      `json:"mapel_id"`
+	Search        *string     `json:"search"`
+}
+
+func (q *Queries) CountPertemuanTutor(ctx context.Context, arg CountPertemuanTutorParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countPertemuanTutor,
+		arg.TutorID,
+		arg.TanggalDari,
+		arg.TanggalSampai,
+		arg.Status,
+		arg.MapelID,
+		arg.Search,
+	)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const hapusTutorMapel = `-- name: HapusTutorMapel :execrows
 DELETE FROM mapel_tutor WHERE mapel_id = $1::bigint AND user_id = $2::uuid
 `
@@ -55,6 +114,48 @@ func (q *Queries) HapusTutorMapel(ctx context.Context, arg HapusTutorMapelParams
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const listMapelByTutor = `-- name: ListMapelByTutor :many
+SELECT m.id, m.nama_mapel,
+       (SELECT COUNT(*) FROM materi mt WHERE mt.mapel_id = m.id) AS total_materi
+FROM mapel_tutor tm
+JOIN mapel m ON m.id = tm.mapel_id
+WHERE tm.user_id = $1::uuid AND m.is_active
+ORDER BY LOWER(m.nama_mapel), m.id
+LIMIT $3 OFFSET $2
+`
+
+type ListMapelByTutorParams struct {
+	TutorID uuid.UUID `json:"tutor_id"`
+	Off     int32     `json:"off"`
+	Lim     int32     `json:"lim"`
+}
+
+type ListMapelByTutorRow struct {
+	ID          int64  `json:"id"`
+	NamaMapel   string `json:"nama_mapel"`
+	TotalMateri int64  `json:"total_materi"`
+}
+
+func (q *Queries) ListMapelByTutor(ctx context.Context, arg ListMapelByTutorParams) ([]ListMapelByTutorRow, error) {
+	rows, err := q.db.Query(ctx, listMapelByTutor, arg.TutorID, arg.Off, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListMapelByTutorRow{}
+	for rows.Next() {
+		var i ListMapelByTutorRow
+		if err := rows.Scan(&i.ID, &i.NamaMapel, &i.TotalMateri); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listMapelTutor = `-- name: ListMapelTutor :many
@@ -165,6 +266,111 @@ func (q *Queries) ListPengajarByMapel(ctx context.Context, mapelIds []int64) ([]
 		return nil, err
 	}
 	return items, nil
+}
+
+const listPertemuanTutor = `-- name: ListPertemuanTutor :many
+SELECT p.id, p.status, p.catatan, p.mapel_id, m.nama_mapel, p.lokasi, p.tanggal, p.jam_mulai, p.durasi_menit
+FROM pertemuan p
+JOIN pertemuan_tutor tp ON tp.pertemuan_id = p.id AND tp.tutor_id = $1::uuid
+JOIN mapel m ON m.id = p.mapel_id
+WHERE ($2::date IS NULL OR p.tanggal >= $2::date)
+  AND ($3::date IS NULL OR p.tanggal <= $3::date)
+  AND ($4::text[] IS NULL OR p.status::text = ANY($4::text[]))
+  AND ($5::bigint IS NULL OR p.mapel_id = $5::bigint)
+  AND ($6::text IS NULL
+    OR m.nama_mapel ILIKE '%' || $6::text || '%'
+    OR EXISTS (
+        SELECT 1 FROM pertemuan_siswa ps JOIN siswa s ON s.id = ps.siswa_id
+        WHERE ps.pertemuan_id = p.id AND s.nama_siswa ILIKE '%' || $6::text || '%'
+    )
+    OR EXISTS (
+        SELECT 1 FROM pertemuan_tutor pt JOIN users u ON u.id = pt.tutor_id
+        WHERE pt.pertemuan_id = p.id AND u.nama ILIKE '%' || $6::text || '%'
+    ))
+ORDER BY
+    CASE WHEN $7::boolean THEN p.tanggal END ASC,
+    CASE WHEN $7::boolean THEN p.jam_mulai END ASC,
+    CASE WHEN $7::boolean THEN p.created_at END ASC,
+    CASE WHEN NOT $7::boolean THEN p.tanggal END DESC,
+    CASE WHEN NOT $7::boolean THEN p.jam_mulai END DESC,
+    CASE WHEN NOT $7::boolean THEN p.created_at END DESC,
+    p.id
+LIMIT $9 OFFSET $8
+`
+
+type ListPertemuanTutorParams struct {
+	TutorID       uuid.UUID   `json:"tutor_id"`
+	TanggalDari   pgtype.Date `json:"tanggal_dari"`
+	TanggalSampai pgtype.Date `json:"tanggal_sampai"`
+	Status        []string    `json:"status"`
+	MapelID       *int64      `json:"mapel_id"`
+	Search        *string     `json:"search"`
+	UrutanAsc     bool        `json:"urutan_asc"`
+	Off           int32       `json:"off"`
+	Lim           int32       `json:"lim"`
+}
+
+type ListPertemuanTutorRow struct {
+	ID          uuid.UUID           `json:"id"`
+	Status      StatusPertemuanEnum `json:"status"`
+	Catatan     *string             `json:"catatan"`
+	MapelID     int64               `json:"mapel_id"`
+	NamaMapel   string              `json:"nama_mapel"`
+	Lokasi      *string             `json:"lokasi"`
+	Tanggal     pgtype.Date         `json:"tanggal"`
+	JamMulai    pgtype.Time         `json:"jam_mulai"`
+	DurasiMenit int16               `json:"durasi_menit"`
+}
+
+func (q *Queries) ListPertemuanTutor(ctx context.Context, arg ListPertemuanTutorParams) ([]ListPertemuanTutorRow, error) {
+	rows, err := q.db.Query(ctx, listPertemuanTutor,
+		arg.TutorID,
+		arg.TanggalDari,
+		arg.TanggalSampai,
+		arg.Status,
+		arg.MapelID,
+		arg.Search,
+		arg.UrutanAsc,
+		arg.Off,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPertemuanTutorRow{}
+	for rows.Next() {
+		var i ListPertemuanTutorRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Status,
+			&i.Catatan,
+			&i.MapelID,
+			&i.NamaMapel,
+			&i.Lokasi,
+			&i.Tanggal,
+			&i.JamMulai,
+			&i.DurasiMenit,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const pengajarAda = `-- name: PengajarAda :one
+SELECT EXISTS (SELECT 1 FROM users WHERE id = $1)
+`
+
+func (q *Queries) PengajarAda(ctx context.Context, id uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, pengajarAda, id)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const tambahTutorMapel = `-- name: TambahTutorMapel :execrows

@@ -26,12 +26,12 @@ type repository interface {
 	UpdateMapel(ctx context.Context, id int64, m UpdateMapel) error
 	DeleteMapel(ctx context.Context, id int64) (bool, error)
 	AktifkanMapel(ctx context.Context, id int64) error
-	CreateMateri(ctx context.Context, m CreateMateri) error
+	CreateMateri(ctx context.Context, a Aktor, m CreateMateri) error
 	GetListMateri(ctx context.Context, f MateriFilter) ([]Materi, int64, error)
-	UpdateMateri(ctx context.Context, id int64, m UpdateMateri) error
-	UpdateUrutanTujuanMateri(ctx context.Context, materiID int64, ids []int64) error
-	DeleteMateri(ctx context.Context, id int64) error
-	UpdateUrutanMateri(ctx context.Context, u UpdateUrutanMateri) error
+	UpdateMateri(ctx context.Context, a Aktor, id int64, m UpdateMateri) error
+	UpdateUrutanTujuanMateri(ctx context.Context, a Aktor, materiID int64, ids []int64) error
+	DeleteMateri(ctx context.Context, a Aktor, id int64) error
+	UpdateUrutanMateri(ctx context.Context, a Aktor, u UpdateUrutanMateri) error
 }
 
 type Service struct {
@@ -300,7 +300,7 @@ func (s *Service) DeleteMapel(ctx context.Context, id int64) (bool, error) {
 	return softDelete, nil
 }
 
-func (s *Service) CreateMateri(ctx context.Context, m CreateMateri) error {
+func (s *Service) CreateMateri(ctx context.Context, a Aktor, m CreateMateri) error {
 	if m.MapelID < 1 {
 		return httpx.BadRequest("Mapel wajib dipilih", nil)
 	}
@@ -339,10 +339,12 @@ func (s *Service) CreateMateri(ctx context.Context, m CreateMateri) error {
 	}
 	m.Tujuan = tujuan
 
-	if err := s.repo.CreateMateri(ctx, m); err != nil {
+	if err := s.repo.CreateMateri(ctx, a, m); err != nil {
 		switch {
 		case errors.Is(err, ErrMapelTidakDitemukan):
 			return httpx.BadRequest("Mapel tidak ditemukan", err)
+		case errors.Is(err, ErrBukanPengajarMapel):
+			return httpx.Forbidden("Kamu bukan pengajar mapel ini")
 		case errors.Is(err, ErrMapelNonaktif):
 			return httpx.BadRequest("Mapel sudah nonaktif", err)
 		case errors.Is(err, ErrJenjangTidakDitemukan):
@@ -355,8 +357,11 @@ func (s *Service) CreateMateri(ctx context.Context, m CreateMateri) error {
 	return nil
 }
 
-func (s *Service) GetListMateri(ctx context.Context, p ListMateriParams) ([]Materi, int64, error) {
+func (s *Service) GetListMateri(ctx context.Context, a Aktor, p ListMateriParams) ([]Materi, int64, error) {
 	f := MateriFilter{Paging: p.Paging}
+	if !a.IsOwner {
+		f.TutorID = &a.UserID
+	}
 
 	if jenjang := strings.TrimSpace(p.Jenjang); jenjang != "" {
 		f.Jenjang = &jenjang
@@ -401,7 +406,7 @@ func validasiTopik(topik string) (string, error) {
 	return topik, nil
 }
 
-func (s *Service) UpdateMateri(ctx context.Context, id int64, m UpdateMateri) error {
+func (s *Service) UpdateMateri(ctx context.Context, a Aktor, id int64, m UpdateMateri) error {
 	if !m.Topik.Set && !m.Deskripsi.Set && !m.Tujuan.Set {
 		return httpx.BadRequest("Tidak ada data yang diubah", nil)
 	}
@@ -453,10 +458,12 @@ func (s *Service) UpdateMateri(ctx context.Context, id int64, m UpdateMateri) er
 		}
 	}
 
-	if err := s.repo.UpdateMateri(ctx, id, m); err != nil {
+	if err := s.repo.UpdateMateri(ctx, a, id, m); err != nil {
 		switch {
 		case errors.Is(err, ErrMateriTidakDitemukan):
 			return httpx.NotFound("Materi tidak ditemukan", err)
+		case errors.Is(err, ErrBukanPengajarMapel):
+			return httpx.Forbidden("Kamu bukan pengajar mapel ini")
 		case errors.Is(err, ErrMapelNonaktif):
 			return httpx.BadRequest("Mapel sudah nonaktif", err)
 		case errors.Is(err, ErrTujuanTidakDitemukan):
@@ -469,7 +476,7 @@ func (s *Service) UpdateMateri(ctx context.Context, id int64, m UpdateMateri) er
 	return nil
 }
 
-func (s *Service) UpdateUrutanTujuanMateri(ctx context.Context, id int64, u UpdateUrutan) error {
+func (s *Service) UpdateUrutanTujuanMateri(ctx context.Context, a Aktor, id int64, u UpdateUrutan) error {
 	if len(u.IDs) < 1 {
 		return httpx.BadRequest("Daftar tujuan materi tidak boleh kosong", nil)
 	}
@@ -482,10 +489,12 @@ func (s *Service) UpdateUrutanTujuanMateri(ctx context.Context, id int64, u Upda
 		seen[tid] = struct{}{}
 	}
 
-	if err := s.repo.UpdateUrutanTujuanMateri(ctx, id, u.IDs); err != nil {
+	if err := s.repo.UpdateUrutanTujuanMateri(ctx, a, id, u.IDs); err != nil {
 		switch {
 		case errors.Is(err, ErrMateriTidakDitemukan):
 			return httpx.NotFound("Materi tidak ditemukan", err)
+		case errors.Is(err, ErrBukanPengajarMapel):
+			return httpx.Forbidden("Kamu bukan pengajar mapel ini")
 		case errors.Is(err, ErrMapelNonaktif):
 			return httpx.BadRequest("Mapel sudah nonaktif", err)
 		case errors.Is(err, ErrUrutanTujuanTidakValid):
@@ -496,11 +505,13 @@ func (s *Service) UpdateUrutanTujuanMateri(ctx context.Context, id int64, u Upda
 	return nil
 }
 
-func (s *Service) DeleteMateri(ctx context.Context, id int64) error {
-	if err := s.repo.DeleteMateri(ctx, id); err != nil {
+func (s *Service) DeleteMateri(ctx context.Context, a Aktor, id int64) error {
+	if err := s.repo.DeleteMateri(ctx, a, id); err != nil {
 		switch {
 		case errors.Is(err, ErrMateriTidakDitemukan):
 			return httpx.NotFound("Materi tidak ditemukan", err)
+		case errors.Is(err, ErrBukanPengajarMapel):
+			return httpx.Forbidden("Kamu bukan pengajar mapel ini")
 		case errors.Is(err, ErrMateriDipakai):
 			return httpx.Conflict("Materi masih digunakan di pertemuan", err)
 		}
@@ -509,7 +520,7 @@ func (s *Service) DeleteMateri(ctx context.Context, id int64) error {
 	return nil
 }
 
-func (s *Service) UpdateUrutanMateri(ctx context.Context, u UpdateUrutanMateri) error {
+func (s *Service) UpdateUrutanMateri(ctx context.Context, a Aktor, u UpdateUrutanMateri) error {
 	if u.MapelID < 1 {
 		return httpx.BadRequest("Mapel wajib dipilih", nil)
 	}
@@ -528,10 +539,12 @@ func (s *Service) UpdateUrutanMateri(ctx context.Context, u UpdateUrutanMateri) 
 		seen[id] = struct{}{}
 	}
 
-	if err := s.repo.UpdateUrutanMateri(ctx, u); err != nil {
+	if err := s.repo.UpdateUrutanMateri(ctx, a, u); err != nil {
 		switch {
 		case errors.Is(err, ErrMapelTidakDitemukan):
 			return httpx.BadRequest("Mapel tidak ditemukan", err)
+		case errors.Is(err, ErrBukanPengajarMapel):
+			return httpx.Forbidden("Kamu bukan pengajar mapel ini")
 		case errors.Is(err, ErrMapelNonaktif):
 			return httpx.BadRequest("Mapel sudah nonaktif", err)
 		case errors.Is(err, ErrUrutanMateriTidakValid):

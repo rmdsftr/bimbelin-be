@@ -262,17 +262,20 @@ type Penilaian struct {
 }
 
 type Pertemuan struct {
-	ID          uuid.UUID           `json:"id"`
-	MapelID     int64               `json:"mapel_id"`
-	Tanggal     pgtype.Date         `json:"tanggal"`
-	JamMulai    pgtype.Time         `json:"jam_mulai"`
-	DurasiMenit int16               `json:"durasi_menit"`
-	Status      StatusPertemuanEnum `json:"status"`
-	Lokasi      *string             `json:"lokasi"`
-	Catatan     *string             `json:"catatan"`
-	CreatedBy   *uuid.UUID          `json:"created_by"`
-	CreatedAt   pgtype.Timestamptz  `json:"created_at"`
-	UpdatedAt   pgtype.Timestamptz  `json:"updated_at"`
+	ID             uuid.UUID           `json:"id"`
+	MapelID        int64               `json:"mapel_id"`
+	Tanggal        pgtype.Date         `json:"tanggal"`
+	JamMulai       pgtype.Time         `json:"jam_mulai"`
+	DurasiMenit    int16               `json:"durasi_menit"`
+	Status         StatusPertemuanEnum `json:"status"`
+	Lokasi         *string             `json:"lokasi"`
+	Catatan        *string             `json:"catatan"`
+	CreatedBy      *uuid.UUID          `json:"created_by"`
+	CreatedAt      pgtype.Timestamptz  `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz  `json:"updated_at"`
+	TotalPertemuan decimal.Decimal     `json:"total_pertemuan"`
+	BagiHasilTutor decimal.Decimal     `json:"bagi_hasil_tutor"`
+	BagiHasilOwner *decimal.Decimal    `json:"bagi_hasil_owner"`
 }
 
 type PertemuanMateri struct {
@@ -296,7 +299,6 @@ type PertemuanTutor struct {
 	ID            uuid.UUID        `json:"id"`
 	PertemuanID   uuid.UUID        `json:"pertemuan_id"`
 	TutorID       uuid.UUID        `json:"tutor_id"`
-	PersenHonor   decimal.Decimal  `json:"persen_honor"`
 	Honor         decimal.Decimal  `json:"honor"`
 	HonorTambahan decimal.Decimal  `json:"honor_tambahan"`
 	TotalHonor    *decimal.Decimal `json:"total_honor"`

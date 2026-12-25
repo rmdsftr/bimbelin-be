@@ -9,5 +9,7 @@ import (
 func tutoringRoutes(mux *http.ServeMux, g guards, h *tutoring.Handler) {
 	mux.Handle("POST /tutoring/tutor-mapel", g.owner(h.TambahTutorMapel))
 	mux.Handle("GET /tutoring/tutor-mapel", g.owner(h.ListTutorMapel))
+	mux.Handle("GET /tutoring/tutor-mapel/{tutor_id}", g.login(h.ListMapelPengajar))
 	mux.Handle("DELETE /tutoring/tutor-mapel/{mapel_id}/{tutor_id}", g.owner(h.HapusTutorMapel))
+	mux.Handle("GET /tutoring/pertemuan/{tutor_id}", g.login(h.ListPertemuanTutor))
 }
