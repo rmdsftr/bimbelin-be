@@ -47,6 +47,8 @@ func (s *Service) CreatePenilaian(ctx context.Context, a Aktor, body CreatePenil
 			return Penilaian{}, httpx.NotFound("Siswa pertemuan tidak ditemukan", err)
 		case errors.Is(err, ErrPertemuanBatal):
 			return Penilaian{}, httpx.BadRequest("Pertemuan yang sudah batal tidak bisa dinilai", err)
+		case errors.Is(err, ErrPertemuanSelesai):
+			return Penilaian{}, httpx.BadRequest("Pertemuan yang sudah selesai tidak bisa dinilai lagi", err)
 		case errors.Is(err, ErrTutorTidakTerdaftar):
 			if a.IsOwner {
 				return Penilaian{}, httpx.BadRequest("Tutor tidak terdaftar di pertemuan ini", err)
@@ -209,6 +211,8 @@ func (s *Service) SimpanKehadiran(ctx context.Context, a Aktor, pertemuanID uuid
 			return nil, httpx.Forbidden("Kamu bukan tutor pertemuan ini")
 		case errors.Is(err, ErrPertemuanBatal):
 			return nil, httpx.BadRequest("Kehadiran di pertemuan yang sudah batal tidak bisa diubah", err)
+		case errors.Is(err, ErrPertemuanSelesai):
+			return nil, httpx.BadRequest("Kehadiran di pertemuan yang sudah selesai tidak bisa diubah", err)
 		case errors.As(err, &belumKomponen):
 			return nil, httpx.BadRequest(fmt.Sprintf("Tutor %s belum membuat komponen penilaian untuk siswa %s", belumKomponen.NamaTutor, belumKomponen.NamaSiswa), err)
 		case errors.As(err, &tidakTerdaftar):
@@ -257,6 +261,8 @@ func errorUbahPenilaian(err error) error {
 		return httpx.Forbidden("Kamu bukan pemilik penilaian ini")
 	case errors.Is(err, ErrPertemuanBatal):
 		return httpx.BadRequest("Penilaian di pertemuan yang sudah batal tidak bisa diubah", err)
+	case errors.Is(err, ErrPertemuanSelesai):
+		return httpx.BadRequest("Penilaian di pertemuan yang sudah selesai tidak bisa diubah", err)
 	case errors.Is(err, ErrPenilaianFinal):
 		return httpx.Conflict("Penilaian yang sudah final tidak bisa diubah", err)
 	}

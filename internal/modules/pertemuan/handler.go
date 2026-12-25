@@ -2,7 +2,12 @@ package pertemuan
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"maps"
 	"net/http"
+	"slices"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -23,7 +28,16 @@ type service interface {
 	UbahTutorPertemuan(ctx context.Context, id, tutorID uuid.UUID, body UbahTutorRequest) (DetailPertemuan, error)
 	HapusTutorPertemuan(ctx context.Context, id, tutorID uuid.UUID) (DetailPertemuan, error)
 	TambahTutorPertemuan(ctx context.Context, id uuid.UUID, body TambahTutorRequest) (DetailPertemuan, error)
+	UbahStatusPertemuan(ctx context.Context, a Aktor, id uuid.UUID, body UbahStatusRequest) (DetailPertemuan, error)
+	UploadDokumentasi(ctx context.Context, a Aktor, id uuid.UUID, in UploadDokumentasiInput) ([]DetailDokumentasi, error)
+	HapusDokumentasi(ctx context.Context, a Aktor, id, dokumentasiID uuid.UUID) ([]DetailDokumentasi, error)
 }
+
+const (
+	batasWaktuUpload       = 2 * time.Minute
+	memoriMultipart        = 32 << 20
+	maksRequestDokumentasi = maksFoto*maksUkuranFoto + 1<<20
+)
 
 type Handler struct {
 	svc service
@@ -289,6 +303,135 @@ func (h *Handler) TambahTutorPertemuan(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httpx.WriteResponse(w, http.StatusCreated, "Tutor berhasil ditambahkan ke pertemuan", detail)
+}
+
+func (h *Handler) UbahStatusPertemuan(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		httpx.WriteError(w, r, httpx.BadRequest("Path id tidak valid", err))
+		return
+	}
+
+	a, err := aktorDari(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	var body UbahStatusRequest
+	if err := httpx.BindBody(w, r, &body); err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	detail, err := h.svc.UbahStatusPertemuan(r.Context(), a, id, body)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	pesan := "Pertemuan berhasil diselesaikan"
+	if detail.Pertemuan.Status == statusBatal {
+		pesan = "Pertemuan berhasil dibatalkan"
+	}
+	if a.IsOwner {
+		httpx.WriteResponse(w, http.StatusOK, pesan, detail)
+		return
+	}
+	hasil, _ := untukTutor(detail, a.UserID)
+	httpx.WriteResponse(w, http.StatusOK, pesan, hasil)
+}
+
+func (h *Handler) UploadDokumentasi(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		httpx.WriteError(w, r, httpx.BadRequest("Path id tidak valid", err))
+		return
+	}
+
+	a, err := aktorDari(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	in, err := bacaFormDokumentasi(w, r)
+	if r.MultipartForm != nil {
+		defer r.MultipartForm.RemoveAll()
+	}
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	list, err := h.svc.UploadDokumentasi(r.Context(), a, id, in)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	httpx.WriteResponse(w, http.StatusCreated, "Dokumentasi berhasil diupload", list)
+}
+
+func (h *Handler) HapusDokumentasi(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		httpx.WriteError(w, r, httpx.BadRequest("Path id tidak valid", err))
+		return
+	}
+
+	dokumentasiID, err := uuid.Parse(r.PathValue("dokumentasi_id"))
+	if err != nil {
+		httpx.WriteError(w, r, httpx.BadRequest("Path dokumentasi_id tidak valid", err))
+		return
+	}
+
+	a, err := aktorDari(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	list, err := h.svc.HapusDokumentasi(r.Context(), a, id, dokumentasiID)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	httpx.WriteResponse(w, http.StatusOK, "Dokumentasi berhasil dihapus", list)
+}
+
+func bacaFormDokumentasi(w http.ResponseWriter, r *http.Request) (UploadDokumentasiInput, error) {
+	rc := http.NewResponseController(w)
+	batas := time.Now().Add(batasWaktuUpload)
+	_ = rc.SetReadDeadline(batas)
+	_ = rc.SetWriteDeadline(batas)
+
+	r.Body = http.MaxBytesReader(w, r.Body, maksRequestDokumentasi)
+	if err := r.ParseMultipartForm(memoriMultipart); err != nil {
+		var sizeErr *http.MaxBytesError
+		switch {
+		case errors.As(err, &sizeErr):
+			return UploadDokumentasiInput{}, httpx.BadRequest("Ukuran request terlalu besar", err)
+		case errors.Is(err, http.ErrNotMultipart):
+			return UploadDokumentasiInput{}, httpx.BadRequest("Request harus berupa multipart/form-data", err)
+		}
+		return UploadDokumentasiInput{}, httpx.BadRequest("Form tidak valid", err)
+	}
+
+	form := r.MultipartForm
+	for _, k := range slices.Sorted(maps.Keys(form.Value)) {
+		if k != "keterangan" {
+			return UploadDokumentasiInput{}, httpx.BadRequest(fmt.Sprintf("Field %s tidak dikenal", k), nil)
+		}
+	}
+	for _, k := range slices.Sorted(maps.Keys(form.File)) {
+		if k != "foto" {
+			return UploadDokumentasiInput{}, httpx.BadRequest(fmt.Sprintf("Field %s tidak dikenal", k), nil)
+		}
+	}
+
+	return UploadDokumentasiInput{Foto: form.File["foto"], Keterangan: form.Value["keterangan"]}, nil
 }
 
 func aktorDari(r *http.Request) (Aktor, error) {

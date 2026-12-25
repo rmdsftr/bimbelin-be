@@ -15,6 +15,7 @@ type Querier interface {
 	AktifkanMateriByMapel(ctx context.Context, mapelID int64) error
 	CariBentrokSiswa(ctx context.Context, arg CariBentrokSiswaParams) (CariBentrokSiswaRow, error)
 	CariBentrokTutor(ctx context.Context, arg CariBentrokTutorParams) (CariBentrokTutorRow, error)
+	CariKeuanganPertemuan(ctx context.Context, pertemuanID uuid.UUID) (CariKeuanganPertemuanRow, error)
 	CariKomponenBelumDibuat(ctx context.Context, pertemuanID uuid.UUID) (CariKomponenBelumDibuatRow, error)
 	CekMapelAktif(ctx context.Context, id int64) (bool, error)
 	ClearWebSession(ctx context.Context, arg ClearWebSessionParams) error
@@ -27,6 +28,7 @@ type Querier interface {
 	CountPertemuanTutor(ctx context.Context, arg CountPertemuanTutorParams) (int64, error)
 	CountSiswa(ctx context.Context, arg CountSiswaParams) (int64, error)
 	CountUsers(ctx context.Context, arg CountUsersParams) (int64, error)
+	CreateDokumentasiPertemuan(ctx context.Context, arg CreateDokumentasiPertemuanParams) error
 	CreateJenjang(ctx context.Context, arg CreateJenjangParams) error
 	CreateKomponenPenilaian(ctx context.Context, arg CreateKomponenPenilaianParams) error
 	CreateMapel(ctx context.Context, namaMapel string) error
@@ -42,6 +44,8 @@ type Querier interface {
 	DeleteMapel(ctx context.Context, id int64) error
 	DeleteMateri(ctx context.Context, id int64) error
 	DeleteTarifSiswa(ctx context.Context, id uuid.UUID) (int64, error)
+	FinalkanPenilaianPertemuan(ctx context.Context, pertemuanID uuid.UUID) error
+	GetDokumentasiUntukHapus(ctx context.Context, arg GetDokumentasiUntukHapusParams) (GetDokumentasiUntukHapusRow, error)
 	GetKehadiranUntukPenilaian(ctx context.Context, id uuid.UUID) (GetKehadiranUntukPenilaianRow, error)
 	GetMapelByNama(ctx context.Context, nama string) (Mapel, error)
 	GetMapelMateri(ctx context.Context, id int64) (GetMapelMateriRow, error)
@@ -65,15 +69,19 @@ type Querier interface {
 	GetUserIdentityByGoogleID(ctx context.Context, googleID *string) (GetUserIdentityByGoogleIDRow, error)
 	GetUserPayload(ctx context.Context, id uuid.UUID) (GetUserPayloadRow, error)
 	GetUserProfile(ctx context.Context, id uuid.UUID) (GetUserProfileRow, error)
+	HapusDokumentasi(ctx context.Context, id uuid.UUID) error
 	HapusKomponenSelain(ctx context.Context, arg HapusKomponenSelainParams) error
 	HapusMateriPertemuan(ctx context.Context, pertemuanID uuid.UUID) error
 	HapusPenilaianTutorPertemuan(ctx context.Context, arg HapusPenilaianTutorPertemuanParams) error
 	HapusPertemuanSiswa(ctx context.Context, id uuid.UUID) error
 	HapusPertemuanTutor(ctx context.Context, id uuid.UUID) error
+	HapusSemuaDokumentasiPertemuan(ctx context.Context, pertemuanID uuid.UUID) ([]string, error)
 	HapusTutorMapel(ctx context.Context, arg HapusTutorMapelParams) (int64, error)
+	HitungDokumentasiPertemuan(ctx context.Context, pertemuanID uuid.UUID) (int64, error)
 	HitungRingkasanPertemuan(ctx context.Context, id uuid.UUID) error
 	IsiKomponenPenilaian(ctx context.Context, arg IsiKomponenPenilaianParams) (int64, error)
 	LinkGoogleID(ctx context.Context, arg LinkGoogleIDParams) (int64, error)
+	ListDokumentasiPertemuan(ctx context.Context, pertemuanID uuid.UUID) ([]ListDokumentasiPertemuanRow, error)
 	ListJenjang(ctx context.Context, arg ListJenjangParams) ([]Jenjang, error)
 	ListKomponenIDPenilaian(ctx context.Context, penilaianID uuid.UUID) ([]uuid.UUID, error)
 	ListKomponenPenilaian(ctx context.Context, penilaianID uuid.UUID) ([]ListKomponenPenilaianRow, error)
@@ -137,6 +145,7 @@ type Querier interface {
 	UbahKehadiranSiswaPertemuan(ctx context.Context, arg UbahKehadiranSiswaPertemuanParams) (int64, error)
 	UbahPertemuanSiswa(ctx context.Context, arg UbahPertemuanSiswaParams) error
 	UbahPertemuanTutor(ctx context.Context, arg UbahPertemuanTutorParams) error
+	UbahStatusPertemuan(ctx context.Context, arg UbahStatusPertemuanParams) error
 	UpdateJenjang(ctx context.Context, arg UpdateJenjangParams) (int64, error)
 	UpdateMapel(ctx context.Context, arg UpdateMapelParams) (int64, error)
 	UpdateMateri(ctx context.Context, arg UpdateMateriParams) error

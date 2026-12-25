@@ -1,8 +1,12 @@
 package pertemuan
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"io"
+	"mime/multipart"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -16,6 +20,10 @@ var ErrMapelTidakDitemukan = errors.New("mapel tidak ditemukan")
 var ErrMapelNonaktif = errors.New("mapel nonaktif")
 var ErrPertemuanTidakDitemukan = errors.New("pertemuan tidak ditemukan")
 var ErrPertemuanBatal = errors.New("pertemuan batal")
+var ErrPertemuanSelesai = errors.New("pertemuan selesai")
+var ErrDokumentasiTidakDitemukan = errors.New("dokumentasi tidak ditemukan")
+var ErrBukanPengunggah = errors.New("bukan pengunggah dokumentasi")
+var ErrPertemuanSudahAbsensi = errors.New("pertemuan sudah diabsen")
 var ErrSiswaMelebihiBatas = errors.New("jumlah siswa melebihi batas")
 var ErrTutorMelebihiBatas = errors.New("jumlah tutor melebihi batas")
 var ErrSiswaTidakTerdaftar = errors.New("siswa tidak terdaftar di pertemuan")
@@ -23,6 +31,28 @@ var ErrSiswaTerakhir = errors.New("siswa terakhir di pertemuan")
 var ErrTutorTidakTerdaftar = errors.New("tutor tidak terdaftar di pertemuan")
 var ErrTutorTerakhir = errors.New("tutor terakhir di pertemuan")
 var ErrBukanTutorPertemuan = errors.New("bukan tutor pertemuan")
+
+type PenyimpananFoto interface {
+	Upload(ctx context.Context, key string, body io.Reader, size int64, contentType string) error
+	HapusBanyak(ctx context.Context, keys []string) error
+	URLSementara(ctx context.Context, key string, ttl time.Duration) (string, error)
+}
+
+type DokumentasiMelebihiBatas struct {
+	Sudah int64
+}
+
+func (e *DokumentasiMelebihiBatas) Error() string {
+	return fmt.Sprintf("dokumentasi melebihi batas, sudah ada %d", e.Sudah)
+}
+
+type ProgresBelumLengkap struct {
+	Kurang []string
+}
+
+func (e *ProgresBelumLengkap) Error() string {
+	return "progres pertemuan belum lengkap: " + strings.Join(e.Kurang, ", ")
+}
 
 type SiswaSudahDitagih struct {
 	Nama string
@@ -289,11 +319,12 @@ type SiswaRingkas struct {
 }
 
 type DetailPertemuan struct {
-	Pertemuan InfoPertemuan  `json:"pertemuan"`
-	Progres   Progres        `json:"progres"`
-	Siswa     []DetailSiswa  `json:"siswa"`
-	Tutor     []DetailTutor  `json:"tutor"`
-	Materi    []DetailMateri `json:"materi"`
+	Pertemuan   InfoPertemuan       `json:"pertemuan"`
+	Progres     Progres             `json:"progres"`
+	Siswa       []DetailSiswa       `json:"siswa"`
+	Tutor       []DetailTutor       `json:"tutor"`
+	Materi      []DetailMateri      `json:"materi"`
+	Dokumentasi []DetailDokumentasi `json:"dokumentasi"`
 }
 
 type InfoPertemuan struct {
@@ -344,11 +375,12 @@ type Aktor struct {
 }
 
 type DetailPertemuanUntukTutor struct {
-	Pertemuan InfoPertemuanUntukTutor `json:"pertemuan"`
-	Progres   Progres                 `json:"progres"`
-	Siswa     []DetailSiswaUntukTutor `json:"siswa"`
-	Tutor     []DetailTutorUntukTutor `json:"tutor"`
-	Materi    []DetailMateri          `json:"materi"`
+	Pertemuan   InfoPertemuanUntukTutor `json:"pertemuan"`
+	Progres     Progres                 `json:"progres"`
+	Siswa       []DetailSiswaUntukTutor `json:"siswa"`
+	Tutor       []DetailTutorUntukTutor `json:"tutor"`
+	Materi      []DetailMateri          `json:"materi"`
+	Dokumentasi []DetailDokumentasi     `json:"dokumentasi"`
 }
 
 type InfoPertemuanUntukTutor struct {
@@ -397,6 +429,37 @@ type JumlahProgres struct {
 	Total int64 `json:"total"`
 }
 
+type DetailDokumentasi struct {
+	DokumentasiID uuid.UUID        `json:"dokumentasi_id"`
+	URL           string           `json:"url"`
+	Keterangan    *string          `json:"keterangan"`
+	Pengunggah    DetailPengunggah `json:"pengunggah"`
+	CreatedAt     time.Time        `json:"created_at"`
+}
+
+type DetailPengunggah struct {
+	UserID uuid.UUID `json:"user_id"`
+	Nama   string    `json:"nama"`
+}
+
+type UbahStatusRequest struct {
+	Status string `json:"status"`
+}
+
+type UploadDokumentasiInput struct {
+	Foto       []*multipart.FileHeader
+	Keterangan []string
+}
+
+type FotoBaru struct {
+	ID          uuid.UUID
+	Key         string
+	Isi         io.Reader
+	Ukuran      int64
+	ContentType string
+	Keterangan  string
+}
+
 type DetailMateri struct {
 	MateriID  int64   `json:"materi_id"`
 	Topik     string  `json:"topik"`
@@ -417,7 +480,6 @@ type TambahTutorRequest struct {
 }
 
 type UbahSiswaRequest struct {
-	Kehadiran     optional.Value[bool]            `json:"kehadiran"`
 	BiayaTambahan optional.Value[decimal.Decimal] `json:"biaya_tambahan"`
 	Catatan       optional.Value[string]          `json:"catatan"`
 }
@@ -425,8 +487,6 @@ type UbahSiswaRequest struct {
 type UbahSiswa struct {
 	PertemuanID      uuid.UUID
 	SiswaID          uuid.UUID
-	SetKehadiran     bool
-	Kehadiran        bool
 	SetBiayaTambahan bool
 	BiayaTambahan    decimal.Decimal
 	SetCatatan       bool

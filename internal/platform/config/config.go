@@ -15,10 +15,11 @@ import (
 )
 
 type Config struct {
-	Server Server
-	DB     DB
-	Auth   Auth
-	Google Google
+	Server     Server
+	DB         DB
+	Auth       Auth
+	Google     Google
+	Cloudflare Cloudflare
 }
 
 type Server struct {
@@ -56,6 +57,13 @@ type Auth struct {
 
 type Google struct {
 	ClientID string
+}
+
+type Cloudflare struct {
+	AccountID       string
+	AccessKeyID     string
+	SecretAccessKey string
+	Bucket          string
 }
 
 func Load() (Config, error) {
@@ -97,6 +105,12 @@ func Load() (Config, error) {
 		},
 		Google: Google{
 			ClientID: l.required("GOOGLE_CLIENT_ID"),
+		},
+		Cloudflare: Cloudflare{
+			AccountID:       l.required("R2_ACCOUNT_ID"),
+			AccessKeyID:     l.required("R2_ACCESS_KEY_ID"),
+			SecretAccessKey: l.required("R2_SECRET_ACCESS_KEY"),
+			Bucket:          l.required("R2_BUCKET"),
 		},
 	}
 

@@ -17,4 +17,7 @@ func pertemuanRoutes(mux *http.ServeMux, g guards, h *pertemuan.Handler) {
 	mux.Handle("POST /pertemuan/{id}/tutor", g.owner(h.TambahTutorPertemuan))
 	mux.Handle("PATCH /pertemuan/{id}/tutor/{tutor_id}", g.owner(h.UbahTutorPertemuan))
 	mux.Handle("DELETE /pertemuan/{id}/tutor/{tutor_id}", g.owner(h.HapusTutorPertemuan))
+	mux.Handle("PATCH /pertemuan/{id}/status", g.login(h.UbahStatusPertemuan))
+	mux.Handle("POST /pertemuan/{id}/dokumentasi", g.login(h.UploadDokumentasi))
+	mux.Handle("DELETE /pertemuan/{id}/dokumentasi/{dokumentasi_id}", g.login(h.HapusDokumentasi))
 }

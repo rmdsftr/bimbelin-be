@@ -10,6 +10,7 @@ import (
 
 var ErrPertemuanSiswaTidakDitemukan = errors.New("pertemuan siswa tidak ditemukan")
 var ErrPertemuanBatal = errors.New("pertemuan batal")
+var ErrPertemuanSelesai = errors.New("pertemuan selesai")
 var ErrTutorTidakTerdaftar = errors.New("tutor tidak terdaftar di pertemuan")
 var ErrPertemuanTidakDitemukan = errors.New("pertemuan tidak ditemukan")
 var ErrBukanTutorPertemuan = errors.New("bukan tutor pertemuan")

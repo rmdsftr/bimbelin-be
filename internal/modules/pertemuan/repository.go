@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"time"
 
@@ -13,19 +14,27 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shopspring/decimal"
+	"golang.org/x/sync/errgroup"
 
 	"bimbelin/internal/platform/database/sqlc"
 )
 
+const (
+	ttlURLFoto        = time.Hour
+	maksUploadParalel = 4
+)
+
 type Repository struct {
-	db *pgxpool.Pool
-	q  *sqlc.Queries
+	db   *pgxpool.Pool
+	q    *sqlc.Queries
+	foto PenyimpananFoto
 }
 
-func NewRepository(db *pgxpool.Pool, q *sqlc.Queries) *Repository {
+func NewRepository(db *pgxpool.Pool, q *sqlc.Queries, foto PenyimpananFoto) *Repository {
 	return &Repository{
-		db: db,
-		q:  q,
+		db:   db,
+		q:    q,
+		foto: foto,
 	}
 }
 
@@ -314,7 +323,7 @@ func (r *Repository) GetDetailPertemuan(ctx context.Context, id uuid.UUID) (Deta
 	}
 	defer tx.Rollback(ctx)
 
-	detail, err := bacaDetail(ctx, r.q.WithTx(tx), id)
+	detail, err := r.bacaDetail(ctx, r.q.WithTx(tx), id)
 	if err != nil {
 		return DetailPertemuan{}, err
 	}
@@ -325,7 +334,7 @@ func (r *Repository) GetDetailPertemuan(ctx context.Context, id uuid.UUID) (Deta
 	return detail, nil
 }
 
-func bacaDetail(ctx context.Context, q *sqlc.Queries, id uuid.UUID) (DetailPertemuan, error) {
+func (r *Repository) bacaDetail(ctx context.Context, q *sqlc.Queries, id uuid.UUID) (DetailPertemuan, error) {
 	row, err := q.GetPertemuan(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return DetailPertemuan{}, ErrPertemuanTidakDitemukan
@@ -352,6 +361,11 @@ func bacaDetail(ctx context.Context, q *sqlc.Queries, id uuid.UUID) (DetailPerte
 	progresRow, err := q.GetProgresPertemuan(ctx, id)
 	if err != nil {
 		return DetailPertemuan{}, fmt.Errorf("ambil progres pertemuan: %w", err)
+	}
+
+	dokumentasi, err := r.bacaDokumentasi(ctx, q, id)
+	if err != nil {
+		return DetailPertemuan{}, err
 	}
 
 	mulai := int(row.JamMulai.Microseconds / 60_000_000)
@@ -386,10 +400,11 @@ func bacaDetail(ctx context.Context, q *sqlc.Queries, id uuid.UUID) (DetailPerte
 			DibuatOleh:     pembuat,
 			DiperbaruiPada: row.UpdatedAt.Time,
 		},
-		Progres: susunProgres(progresRow),
-		Siswa:   make([]DetailSiswa, 0, len(siswaRows)),
-		Tutor:   make([]DetailTutor, 0, len(tutorRows)),
-		Materi:  susunMateri(materiRows),
+		Progres:     susunProgres(progresRow),
+		Siswa:       make([]DetailSiswa, 0, len(siswaRows)),
+		Tutor:       make([]DetailTutor, 0, len(tutorRows)),
+		Materi:      susunMateri(materiRows),
+		Dokumentasi: dokumentasi,
 	}
 
 	for _, s := range siswaRows {
@@ -440,6 +455,9 @@ func (r *Repository) TambahSiswaPertemuan(ctx context.Context, id uuid.UUID, sis
 	}
 	if pertemuan.Status == sqlc.StatusPertemuanEnumBatal {
 		return DetailPertemuan{}, ErrPertemuanBatal
+	}
+	if pertemuan.Status == sqlc.StatusPertemuanEnumSelesai {
+		return DetailPertemuan{}, ErrPertemuanSelesai
 	}
 
 	terdaftar, err := q.ListSiswaIDPertemuan(ctx, id)
@@ -518,7 +536,7 @@ func (r *Repository) TambahSiswaPertemuan(ctx context.Context, id uuid.UUID, sis
 		return DetailPertemuan{}, fmt.Errorf("hitung ringkasan pertemuan: %w", err)
 	}
 
-	detail, err := bacaDetail(ctx, q, id)
+	detail, err := r.bacaDetail(ctx, q, id)
 	if err != nil {
 		return DetailPertemuan{}, err
 	}
@@ -547,6 +565,9 @@ func (r *Repository) HapusSiswaPertemuan(ctx context.Context, id, siswaID uuid.U
 	}
 	if pertemuan.Status == sqlc.StatusPertemuanEnumBatal {
 		return DetailPertemuan{}, ErrPertemuanBatal
+	}
+	if pertemuan.Status == sqlc.StatusPertemuanEnumSelesai {
+		return DetailPertemuan{}, ErrPertemuanSelesai
 	}
 
 	ps, err := q.GetPertemuanSiswaUntukHapus(ctx, sqlc.GetPertemuanSiswaUntukHapusParams{
@@ -582,7 +603,7 @@ func (r *Repository) HapusSiswaPertemuan(ctx context.Context, id, siswaID uuid.U
 		return DetailPertemuan{}, fmt.Errorf("hitung ringkasan pertemuan: %w", err)
 	}
 
-	detail, err := bacaDetail(ctx, q, id)
+	detail, err := r.bacaDetail(ctx, q, id)
 	if err != nil {
 		return DetailPertemuan{}, err
 	}
@@ -626,17 +647,12 @@ func (r *Repository) UbahSiswaPertemuan(ctx context.Context, u UbahSiswa) (Detai
 	if ps.SudahDitagih {
 		return DetailPertemuan{}, &SiswaSudahDitagih{Nama: ps.NamaSiswa}
 	}
-	if ps.SudahDinilai && u.SetKehadiran && u.Kehadiran != ps.IsHadir {
-		return DetailPertemuan{}, &SiswaSudahDinilai{Nama: ps.NamaSiswa}
-	}
 	u, err = biayaSesuaiKehadiran(u, ps)
 	if err != nil {
 		return DetailPertemuan{}, err
 	}
 
 	err = q.UbahPertemuanSiswa(ctx, sqlc.UbahPertemuanSiswaParams{
-		SetKehadiran:     u.SetKehadiran,
-		Kehadiran:        u.Kehadiran,
 		SetBiayaTambahan: u.SetBiayaTambahan,
 		BiayaTambahan:    u.BiayaTambahan,
 		SetCatatan:       u.SetCatatan,
@@ -655,7 +671,7 @@ func (r *Repository) UbahSiswaPertemuan(ctx context.Context, u UbahSiswa) (Detai
 		return DetailPertemuan{}, fmt.Errorf("hitung ringkasan pertemuan: %w", err)
 	}
 
-	detail, err := bacaDetail(ctx, q, u.PertemuanID)
+	detail, err := r.bacaDetail(ctx, q, u.PertemuanID)
 	if err != nil {
 		return DetailPertemuan{}, err
 	}
@@ -667,11 +683,7 @@ func (r *Repository) UbahSiswaPertemuan(ctx context.Context, u UbahSiswa) (Detai
 }
 
 func biayaSesuaiKehadiran(u UbahSiswa, ps sqlc.GetPertemuanSiswaUntukUbahRow) (UbahSiswa, error) {
-	hadir := ps.IsHadir
-	if u.SetKehadiran {
-		hadir = u.Kehadiran
-	}
-	if !hadir {
+	if !ps.IsHadir {
 		if u.SetBiayaTambahan && !u.BiayaTambahan.IsZero() {
 			return UbahSiswa{}, &BiayaSaatTidakHadir{Nama: ps.NamaSiswa}
 		}
@@ -741,7 +753,7 @@ func (r *Repository) UbahTutorPertemuan(ctx context.Context, u UbahTutor) (Detai
 		return DetailPertemuan{}, fmt.Errorf("hitung ringkasan pertemuan: %w", err)
 	}
 
-	detail, err := bacaDetail(ctx, q, u.PertemuanID)
+	detail, err := r.bacaDetail(ctx, q, u.PertemuanID)
 	if err != nil {
 		return DetailPertemuan{}, err
 	}
@@ -770,6 +782,9 @@ func (r *Repository) TambahTutorPertemuan(ctx context.Context, id uuid.UUID, tut
 	}
 	if pertemuan.Status == sqlc.StatusPertemuanEnumBatal {
 		return DetailPertemuan{}, ErrPertemuanBatal
+	}
+	if pertemuan.Status == sqlc.StatusPertemuanEnumSelesai {
+		return DetailPertemuan{}, ErrPertemuanSelesai
 	}
 
 	terdaftar, err := q.ListTutorIDPertemuan(ctx, id)
@@ -847,7 +862,7 @@ func (r *Repository) TambahTutorPertemuan(ctx context.Context, id uuid.UUID, tut
 		return DetailPertemuan{}, fmt.Errorf("hitung ringkasan pertemuan: %w", err)
 	}
 
-	detail, err := bacaDetail(ctx, q, id)
+	detail, err := r.bacaDetail(ctx, q, id)
 	if err != nil {
 		return DetailPertemuan{}, err
 	}
@@ -876,6 +891,9 @@ func (r *Repository) HapusTutorPertemuan(ctx context.Context, id, tutorID uuid.U
 	}
 	if pertemuan.Status == sqlc.StatusPertemuanEnumBatal {
 		return DetailPertemuan{}, ErrPertemuanBatal
+	}
+	if pertemuan.Status == sqlc.StatusPertemuanEnumSelesai {
+		return DetailPertemuan{}, ErrPertemuanSelesai
 	}
 
 	pt, err := q.GetPertemuanTutorUntukHapus(ctx, sqlc.GetPertemuanTutorUntukHapusParams{
@@ -918,7 +936,7 @@ func (r *Repository) HapusTutorPertemuan(ctx context.Context, id, tutorID uuid.U
 		return DetailPertemuan{}, fmt.Errorf("hitung ringkasan pertemuan: %w", err)
 	}
 
-	detail, err := bacaDetail(ctx, q, id)
+	detail, err := r.bacaDetail(ctx, q, id)
 	if err != nil {
 		return DetailPertemuan{}, err
 	}
@@ -976,6 +994,9 @@ func (r *Repository) SimpanMateriPertemuan(ctx context.Context, a Aktor, id uuid
 	}
 	if pertemuan.Status == sqlc.StatusPertemuanEnumBatal {
 		return nil, ErrPertemuanBatal
+	}
+	if pertemuan.Status == sqlc.StatusPertemuanEnumSelesai {
+		return nil, ErrPertemuanSelesai
 	}
 
 	if len(materiIDs) > 0 {
@@ -1043,6 +1064,303 @@ func (r *Repository) SimpanMateriPertemuan(ctx context.Context, a Aktor, id uuid
 	return susunMateri(materiRows), nil
 }
 
+func (r *Repository) UbahStatusPertemuan(ctx context.Context, a Aktor, id uuid.UUID, status string) (DetailPertemuan, error) {
+	tujuan := sqlc.StatusPertemuanEnum(status)
+
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return DetailPertemuan{}, fmt.Errorf("mulai transaksi ubah status pertemuan: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	q := r.q.WithTx(tx)
+
+	if err := cekUbahStatus(ctx, q, a, id, tujuan); err != nil {
+		return DetailPertemuan{}, err
+	}
+
+	if err := q.UbahStatusPertemuan(ctx, sqlc.UbahStatusPertemuanParams{Status: tujuan, ID: id}); err != nil {
+		return DetailPertemuan{}, fmt.Errorf("ubah status pertemuan: %w", err)
+	}
+
+	var fotoDihapus []string
+	switch tujuan {
+	case sqlc.StatusPertemuanEnumSelesai:
+		if err := q.FinalkanPenilaianPertemuan(ctx, id); err != nil {
+			return DetailPertemuan{}, fmt.Errorf("finalkan penilaian pertemuan: %w", err)
+		}
+	case sqlc.StatusPertemuanEnumBatal:
+		fotoDihapus, err = q.HapusSemuaDokumentasiPertemuan(ctx, id)
+		if err != nil {
+			return DetailPertemuan{}, fmt.Errorf("hapus dokumentasi pertemuan: %w", err)
+		}
+	}
+
+	detail, err := r.bacaDetail(ctx, q, id)
+	if err != nil {
+		return DetailPertemuan{}, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return DetailPertemuan{}, fmt.Errorf("commit ubah status pertemuan: %w", err)
+	}
+
+	r.hapusFoto(ctx, fotoDihapus)
+	return detail, nil
+}
+
+func cekUbahStatus(ctx context.Context, q *sqlc.Queries, a Aktor, id uuid.UUID, tujuan sqlc.StatusPertemuanEnum) error {
+	pertemuan, err := q.LockPertemuanUntukUbah(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrPertemuanTidakDitemukan
+	}
+	if err != nil {
+		return fmt.Errorf("kunci pertemuan: %w", err)
+	}
+	if err := cekTutorTerdaftar(ctx, q, a, id); err != nil {
+		return err
+	}
+	if err := cekMasihTerjadwal(pertemuan.Status); err != nil {
+		return err
+	}
+
+	progresRow, err := q.GetProgresPertemuan(ctx, id)
+	if err != nil {
+		return fmt.Errorf("ambil progres pertemuan: %w", err)
+	}
+	if tujuan == sqlc.StatusPertemuanEnumBatal {
+		return cekBisaBatal(ctx, q, id, progresRow)
+	}
+	if kurang := kekuranganProgres(susunProgres(progresRow)); len(kurang) > 0 {
+		return &ProgresBelumLengkap{Kurang: kurang}
+	}
+	return nil
+}
+
+func cekBisaBatal(ctx context.Context, q *sqlc.Queries, id uuid.UUID, progres sqlc.GetProgresPertemuanRow) error {
+	if progres.AbsensiAt.Valid {
+		return ErrPertemuanSudahAbsensi
+	}
+	keuangan, err := q.CariKeuanganPertemuan(ctx, id)
+	if err != nil {
+		return fmt.Errorf("cek keuangan pertemuan: %w", err)
+	}
+	if keuangan.SiswaDitagih != "" {
+		return &SiswaSudahDitagih{Nama: keuangan.SiswaDitagih}
+	}
+	if keuangan.TutorHonorDiproses != "" {
+		return &HonorTutorSudahDiproses{Nama: keuangan.TutorHonorDiproses}
+	}
+	return nil
+}
+
+func (r *Repository) UploadDokumentasi(ctx context.Context, a Aktor, id uuid.UUID, foto []FotoBaru) ([]DetailDokumentasi, error) {
+	if err := cekUploadDokumentasi(ctx, r.q, a, id, len(foto)); err != nil {
+		return nil, err
+	}
+
+	keys := make([]string, len(foto))
+	for i, f := range foto {
+		keys[i] = f.Key
+	}
+
+	if err := r.uploadFoto(ctx, foto); err != nil {
+		r.hapusFoto(ctx, keys)
+		return nil, err
+	}
+
+	list, err := r.simpanDokumentasi(ctx, a, id, foto)
+	if err != nil {
+		r.hapusFoto(ctx, keys)
+		return nil, err
+	}
+	return list, nil
+}
+
+func (r *Repository) uploadFoto(ctx context.Context, foto []FotoBaru) error {
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(maksUploadParalel)
+	for _, f := range foto {
+		g.Go(func() error {
+			if err := r.foto.Upload(gctx, f.Key, f.Isi, f.Ukuran, f.ContentType); err != nil {
+				return fmt.Errorf("upload foto dokumentasi: %w", err)
+			}
+			return nil
+		})
+	}
+	return g.Wait()
+}
+
+func (r *Repository) simpanDokumentasi(ctx context.Context, a Aktor, id uuid.UUID, foto []FotoBaru) ([]DetailDokumentasi, error) {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("mulai transaksi upload dokumentasi: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	q := r.q.WithTx(tx)
+
+	if err := cekUploadDokumentasi(ctx, q, a, id, len(foto)); err != nil {
+		return nil, err
+	}
+
+	params := sqlc.CreateDokumentasiPertemuanParams{
+		PertemuanID: id,
+		UploadedBy:  a.UserID,
+		Ids:         make([]uuid.UUID, 0, len(foto)),
+		FilePaths:   make([]string, 0, len(foto)),
+		Keterangan:  make([]string, 0, len(foto)),
+	}
+	for _, f := range foto {
+		params.Ids = append(params.Ids, f.ID)
+		params.FilePaths = append(params.FilePaths, f.Key)
+		params.Keterangan = append(params.Keterangan, f.Keterangan)
+	}
+	if err := q.CreateDokumentasiPertemuan(ctx, params); err != nil {
+		return nil, fmt.Errorf("simpan dokumentasi pertemuan: %w", err)
+	}
+
+	list, err := r.bacaDokumentasi(ctx, q, id)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("commit upload dokumentasi: %w", err)
+	}
+	return list, nil
+}
+
+func cekUploadDokumentasi(ctx context.Context, q *sqlc.Queries, a Aktor, id uuid.UUID, jumlahBaru int) error {
+	pertemuan, err := q.LockPertemuanUntukUbah(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrPertemuanTidakDitemukan
+	}
+	if err != nil {
+		return fmt.Errorf("kunci pertemuan: %w", err)
+	}
+	if err := cekTutorTerdaftar(ctx, q, a, id); err != nil {
+		return err
+	}
+	if err := cekMasihTerjadwal(pertemuan.Status); err != nil {
+		return err
+	}
+
+	sudah, err := q.HitungDokumentasiPertemuan(ctx, id)
+	if err != nil {
+		return fmt.Errorf("hitung dokumentasi pertemuan: %w", err)
+	}
+	if sudah+int64(jumlahBaru) > maksFoto {
+		return &DokumentasiMelebihiBatas{Sudah: sudah}
+	}
+	return nil
+}
+
+func (r *Repository) HapusDokumentasi(ctx context.Context, a Aktor, id, dokumentasiID uuid.UUID) ([]DetailDokumentasi, error) {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("mulai transaksi hapus dokumentasi: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	q := r.q.WithTx(tx)
+
+	pertemuan, err := q.LockPertemuanUntukUbah(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrPertemuanTidakDitemukan
+	}
+	if err != nil {
+		return nil, fmt.Errorf("kunci pertemuan: %w", err)
+	}
+	if err := cekMasihTerjadwal(pertemuan.Status); err != nil {
+		return nil, err
+	}
+
+	dok, err := q.GetDokumentasiUntukHapus(ctx, sqlc.GetDokumentasiUntukHapusParams{ID: dokumentasiID, PertemuanID: id})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrDokumentasiTidakDitemukan
+	}
+	if err != nil {
+		return nil, fmt.Errorf("ambil dokumentasi: %w", err)
+	}
+	if !a.IsOwner && dok.UploadedBy != a.UserID {
+		return nil, ErrBukanPengunggah
+	}
+
+	if err := q.HapusDokumentasi(ctx, dok.ID); err != nil {
+		return nil, fmt.Errorf("hapus dokumentasi: %w", err)
+	}
+
+	list, err := r.bacaDokumentasi(ctx, q, id)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("commit hapus dokumentasi: %w", err)
+	}
+
+	r.hapusFoto(ctx, []string{dok.FilePath})
+	return list, nil
+}
+
+func cekTutorTerdaftar(ctx context.Context, q *sqlc.Queries, a Aktor, id uuid.UUID) error {
+	if a.IsOwner {
+		return nil
+	}
+	tutorIDs, err := q.ListTutorIDPertemuan(ctx, id)
+	if err != nil {
+		return fmt.Errorf("cek tutor pertemuan: %w", err)
+	}
+	if !slices.Contains(tutorIDs, a.UserID) {
+		return ErrBukanTutorPertemuan
+	}
+	return nil
+}
+
+func cekMasihTerjadwal(status sqlc.StatusPertemuanEnum) error {
+	switch status {
+	case sqlc.StatusPertemuanEnumSelesai:
+		return ErrPertemuanSelesai
+	case sqlc.StatusPertemuanEnumBatal:
+		return ErrPertemuanBatal
+	}
+	return nil
+}
+
+func (r *Repository) hapusFoto(ctx context.Context, keys []string) {
+	if len(keys) == 0 {
+		return
+	}
+	ctx = context.WithoutCancel(ctx)
+	if err := r.foto.HapusBanyak(ctx, keys); err != nil {
+		slog.ErrorContext(ctx, "hapus foto dokumentasi gagal", slog.Int("jumlah", len(keys)), slog.Any("keys", keys), slog.Any("error", err))
+	}
+}
+
+func (r *Repository) bacaDokumentasi(ctx context.Context, q *sqlc.Queries, id uuid.UUID) ([]DetailDokumentasi, error) {
+	rows, err := q.ListDokumentasiPertemuan(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("ambil dokumentasi pertemuan: %w", err)
+	}
+
+	list := make([]DetailDokumentasi, 0, len(rows))
+	for _, d := range rows {
+		url, err := r.foto.URLSementara(ctx, d.FilePath, ttlURLFoto)
+		if err != nil {
+			return nil, fmt.Errorf("buat url dokumentasi: %w", err)
+		}
+		list = append(list, DetailDokumentasi{
+			DokumentasiID: d.ID,
+			URL:           url,
+			Keterangan:    d.Keterangan,
+			Pengunggah:    DetailPengunggah{UserID: d.UploadedBy, Nama: d.NamaPengunggah},
+			CreatedAt:     d.CreatedAt.Time,
+		})
+	}
+	return list, nil
+}
+
 func susunMateri(materiRows []sqlc.ListMateriDetailPertemuanRow) []DetailMateri {
 	materi := make([]DetailMateri, 0, len(materiRows))
 	for _, m := range materiRows {
@@ -1070,6 +1388,23 @@ func susunProgres(row sqlc.GetProgresPertemuanRow) Progres {
 		PenilaianSiswa:    JumlahProgres{Sudah: row.SudahDinilai, Total: row.TotalPenilaian},
 		Dokumentasi:       row.JumlahDokumentasi,
 	}
+}
+
+func kekuranganProgres(p Progres) []string {
+	var kurang []string
+	if !p.Materi {
+		kurang = append(kurang, "materi belum diisi")
+	}
+	if !p.Absensi {
+		kurang = append(kurang, "absensi belum diisi")
+	}
+	if p.PenilaianSiswa.Sudah < p.PenilaianSiswa.Total {
+		kurang = append(kurang, fmt.Sprintf("penilaian siswa baru %d dari %d", p.PenilaianSiswa.Sudah, p.PenilaianSiswa.Total))
+	}
+	if p.Dokumentasi == 0 {
+		kurang = append(kurang, "dokumentasi belum ada")
+	}
+	return kurang
 }
 
 func tanggalOpsional(t *time.Time) pgtype.Date {

@@ -247,15 +247,7 @@ DELETE FROM pertemuan_siswa WHERE id = $1;
 
 -- name: GetPertemuanSiswaUntukUbah :one
 SELECT ps.id, s.nama_siswa, ps.tarif, ps.is_hadir,
-       EXISTS (SELECT 1 FROM tagihan_item ti WHERE ti.pertemuan_siswa_id = ps.id) AS sudah_ditagih,
-       EXISTS (
-           SELECT 1 FROM penilaian pn
-           WHERE pn.pertemuan_siswa_id = ps.id
-             AND (pn.status = 'final' OR pn.catatan_tutor IS NOT NULL OR EXISTS (
-                 SELECT 1 FROM komponen_penilaian kp
-                 WHERE kp.penilaian_id = pn.id AND (kp.nilai IS NOT NULL OR kp.capaian_siswa IS NOT NULL)
-             ))
-       ) AS sudah_dinilai
+       EXISTS (SELECT 1 FROM tagihan_item ti WHERE ti.pertemuan_siswa_id = ps.id) AS sudah_ditagih
 FROM pertemuan_siswa ps
 JOIN siswa s ON s.id = ps.siswa_id
 WHERE ps.pertemuan_id = @pertemuan_id::uuid AND ps.siswa_id = @siswa_id::uuid
@@ -263,8 +255,7 @@ FOR UPDATE OF ps;
 
 -- name: UbahPertemuanSiswa :exec
 UPDATE pertemuan_siswa ps
-SET is_hadir = CASE WHEN @set_kehadiran::boolean THEN @kehadiran::boolean ELSE ps.is_hadir END,
-    biaya_tambahan = CASE WHEN @set_biaya_tambahan::boolean THEN @biaya_tambahan::numeric ELSE ps.biaya_tambahan END,
+SET biaya_tambahan = CASE WHEN @set_biaya_tambahan::boolean THEN @biaya_tambahan::numeric ELSE ps.biaya_tambahan END,
     catatan = CASE WHEN @set_catatan::boolean THEN sqlc.narg(catatan)::text ELSE ps.catatan END
 WHERE ps.id = @id::uuid;
 
@@ -311,3 +302,64 @@ WHERE ps.id = pn.pertemuan_siswa_id
 
 -- name: HapusPertemuanTutor :exec
 DELETE FROM pertemuan_tutor WHERE id = $1;
+
+-- name: UbahStatusPertemuan :exec
+UPDATE pertemuan SET status = @status::status_pertemuan_enum WHERE id = @id::uuid;
+
+-- name: FinalkanPenilaianPertemuan :exec
+UPDATE penilaian pn SET status = 'final'
+FROM pertemuan_siswa ps
+WHERE ps.id = pn.pertemuan_siswa_id
+  AND ps.pertemuan_id = @pertemuan_id::uuid
+  AND pn.status = 'draft';
+
+-- name: CreateDokumentasiPertemuan :exec
+INSERT INTO dokumentasi_pertemuan (id, pertemuan_id, file_path, keterangan, uploaded_by)
+SELECT u.id, @pertemuan_id::uuid, u.file_path, NULLIF(u.keterangan, ''), @uploaded_by::uuid
+FROM (
+    SELECT unnest(@ids::uuid[]) AS id,
+           unnest(@file_paths::text[]) AS file_path,
+           unnest(@keterangan::text[]) AS keterangan
+) AS u;
+
+-- name: ListDokumentasiPertemuan :many
+SELECT d.id, d.file_path, d.keterangan, d.uploaded_by, u.nama AS nama_pengunggah, d.created_at
+FROM dokumentasi_pertemuan d
+JOIN users u ON u.id = d.uploaded_by
+WHERE d.pertemuan_id = $1
+ORDER BY d.created_at, d.id;
+
+-- name: HitungDokumentasiPertemuan :one
+SELECT COUNT(*) FROM dokumentasi_pertemuan WHERE pertemuan_id = $1;
+
+-- name: GetDokumentasiUntukHapus :one
+SELECT id, file_path, uploaded_by
+FROM dokumentasi_pertemuan
+WHERE id = @id::uuid AND pertemuan_id = @pertemuan_id::uuid;
+
+-- name: HapusDokumentasi :exec
+DELETE FROM dokumentasi_pertemuan WHERE id = $1;
+
+-- name: HapusSemuaDokumentasiPertemuan :many
+DELETE FROM dokumentasi_pertemuan WHERE pertemuan_id = $1 RETURNING file_path;
+
+-- name: CariKeuanganPertemuan :one
+SELECT
+    COALESCE((
+        SELECT s.nama_siswa
+        FROM pertemuan_siswa ps
+        JOIN siswa s ON s.id = ps.siswa_id
+        WHERE ps.pertemuan_id = @pertemuan_id::uuid
+          AND EXISTS (SELECT 1 FROM tagihan_item ti WHERE ti.pertemuan_siswa_id = ps.id)
+        ORDER BY LOWER(s.nama_siswa)
+        LIMIT 1
+    ), '')::text AS siswa_ditagih,
+    COALESCE((
+        SELECT u.nama
+        FROM pertemuan_tutor pt
+        JOIN users u ON u.id = pt.tutor_id
+        WHERE pt.pertemuan_id = @pertemuan_id::uuid
+          AND EXISTS (SELECT 1 FROM honor_item hi WHERE hi.pertemuan_tutor_id = pt.id)
+        ORDER BY LOWER(u.nama)
+        LIMIT 1
+    ), '')::text AS tutor_honor_diproses;

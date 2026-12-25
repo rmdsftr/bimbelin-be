@@ -51,6 +51,9 @@ func (r *Repository) CreatePenilaian(ctx context.Context, n NewPenilaian) (Penil
 	if status == sqlc.StatusPertemuanEnumBatal {
 		return Penilaian{}, ErrPertemuanBatal
 	}
+	if status == sqlc.StatusPertemuanEnumSelesai {
+		return Penilaian{}, ErrPertemuanSelesai
+	}
 
 	terdaftar, err := q.TutorTerdaftarPertemuan(ctx, sqlc.TutorTerdaftarPertemuanParams{
 		PertemuanID: pertemuanID,
@@ -389,6 +392,9 @@ func kunciPenilaianDraft(ctx context.Context, q *sqlc.Queries, a Aktor, penilaia
 	if statusPertemuan == sqlc.StatusPertemuanEnumBatal {
 		return sqlc.GetPenilaianUntukUbahRow{}, ErrPertemuanBatal
 	}
+	if statusPertemuan == sqlc.StatusPertemuanEnumSelesai {
+		return sqlc.GetPenilaianUntukUbahRow{}, ErrPertemuanSelesai
+	}
 
 	status, err := q.LockPenilaian(ctx, penilaianID)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -525,6 +531,9 @@ func (r *Repository) SimpanKehadiran(ctx context.Context, a Aktor, pertemuanID u
 	}
 	if status == sqlc.StatusPertemuanEnumBatal {
 		return nil, ErrPertemuanBatal
+	}
+	if status == sqlc.StatusPertemuanEnumSelesai {
+		return nil, ErrPertemuanSelesai
 	}
 
 	belum, err := q.CariKomponenBelumDibuat(ctx, pertemuanID)

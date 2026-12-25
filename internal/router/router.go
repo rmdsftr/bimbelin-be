@@ -20,6 +20,7 @@ import (
 	"bimbelin/internal/platform/middleware/recovery"
 	"bimbelin/internal/platform/middleware/requestid"
 	"bimbelin/internal/sources/oauth"
+	"bimbelin/internal/sources/storage"
 )
 
 func New(db *pgxpool.Pool, cfg config.Config) http.Handler {
@@ -33,7 +34,7 @@ func New(db *pgxpool.Pool, cfg config.Config) http.Handler {
 	masterSvc := master.NewService(master.NewRepository(db, q))
 	siswaSvc := siswa.NewService(siswa.NewRepository(db, q))
 	tutoringSvc := tutoring.NewService(tutoring.NewRepository(db, q))
-	pertemuanSvc := pertemuan.NewService(pertemuan.NewRepository(db, q))
+	pertemuanSvc := pertemuan.NewService(pertemuan.NewRepository(db, q, storage.NewR2(cfg.Cloudflare)))
 	penilaianSvc := penilaian.NewService(penilaian.NewRepository(db, q))
 
 	g := newGuards(auth.New(tokens, userSvc))

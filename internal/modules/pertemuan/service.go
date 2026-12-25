@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"mime/multipart"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -20,11 +23,18 @@ const (
 	maksTutor   = 10
 	maksMateri  = 20
 	menitSehari = 24 * 60
+
+	maksFoto           = 20
+	maksUkuranFoto     = 10 << 20
+	maksKeteranganFoto = 255
+	statusSelesai      = "selesai"
+	statusBatal        = "batal"
 )
 
 var (
 	zonaWIB      = time.FixedZone("WIB", 7*60*60)
 	batasNominal = decimal.New(1, 16)
+	brandHEIC    = map[string]bool{"heic": true, "heix": true, "heim": true, "heis": true, "hevc": true, "hevx": true, "mif1": true, "msf1": true}
 )
 
 type repository interface {
@@ -38,6 +48,9 @@ type repository interface {
 	UbahTutorPertemuan(ctx context.Context, u UbahTutor) (DetailPertemuan, error)
 	HapusTutorPertemuan(ctx context.Context, id, tutorID uuid.UUID) (DetailPertemuan, error)
 	TambahTutorPertemuan(ctx context.Context, id uuid.UUID, tutor []NewTutor) (DetailPertemuan, error)
+	UbahStatusPertemuan(ctx context.Context, a Aktor, id uuid.UUID, status string) (DetailPertemuan, error)
+	UploadDokumentasi(ctx context.Context, a Aktor, id uuid.UUID, foto []FotoBaru) ([]DetailDokumentasi, error)
+	HapusDokumentasi(ctx context.Context, a Aktor, id, dokumentasiID uuid.UUID) ([]DetailDokumentasi, error)
 }
 
 type Service struct {
@@ -135,10 +148,11 @@ func untukTutor(d DetailPertemuan, tutorID uuid.UUID) (DetailPertemuanUntukTutor
 			DibuatOleh:     p.DibuatOleh,
 			DiperbaruiPada: p.DiperbaruiPada,
 		},
-		Progres: d.Progres,
-		Siswa:   make([]DetailSiswaUntukTutor, 0, len(d.Siswa)),
-		Tutor:   make([]DetailTutorUntukTutor, 0, len(d.Tutor)),
-		Materi:  d.Materi,
+		Progres:     d.Progres,
+		Siswa:       make([]DetailSiswaUntukTutor, 0, len(d.Siswa)),
+		Tutor:       make([]DetailTutorUntukTutor, 0, len(d.Tutor)),
+		Materi:      d.Materi,
+		Dokumentasi: d.Dokumentasi,
 	}
 
 	for _, sw := range d.Siswa {
@@ -188,6 +202,8 @@ func (s *Service) SimpanMateriPertemuan(ctx context.Context, a Aktor, id uuid.UU
 			return nil, httpx.Forbidden("Kamu bukan tutor pertemuan ini")
 		case errors.Is(err, ErrPertemuanBatal):
 			return nil, httpx.BadRequest("Pertemuan yang sudah batal tidak bisa diubah materinya", err)
+		case errors.Is(err, ErrPertemuanSelesai):
+			return nil, httpx.BadRequest("Pertemuan yang sudah selesai tidak bisa diubah materinya", err)
 		case errors.As(err, &tidakValid):
 			return nil, httpx.BadRequest(fmt.Sprintf("Materi dengan id %d tidak ditemukan di mapel pertemuan ini", tidakValid.ID), err)
 		case errors.As(err, &nonaktif):
@@ -218,6 +234,8 @@ func (s *Service) TambahSiswaPertemuan(ctx context.Context, id uuid.UUID, body T
 			return DetailPertemuan{}, httpx.NotFound("Pertemuan tidak ditemukan", err)
 		case errors.Is(err, ErrPertemuanBatal):
 			return DetailPertemuan{}, httpx.BadRequest("Pertemuan yang sudah batal tidak bisa ditambah siswanya", err)
+		case errors.Is(err, ErrPertemuanSelesai):
+			return DetailPertemuan{}, httpx.BadRequest("Pertemuan yang sudah selesai tidak bisa ditambah siswanya", err)
 		case errors.Is(err, ErrSiswaMelebihiBatas):
 			return DetailPertemuan{}, httpx.BadRequest(fmt.Sprintf("Maksimal %d siswa per pertemuan", maksSiswa), err)
 		case errors.As(err, &tidakAda):
@@ -248,6 +266,8 @@ func (s *Service) HapusSiswaPertemuan(ctx context.Context, id, siswaID uuid.UUID
 			return DetailPertemuan{}, httpx.NotFound("Siswa tidak terdaftar di pertemuan ini", err)
 		case errors.Is(err, ErrPertemuanBatal):
 			return DetailPertemuan{}, httpx.BadRequest("Pertemuan yang sudah batal tidak bisa diubah siswanya", err)
+		case errors.Is(err, ErrPertemuanSelesai):
+			return DetailPertemuan{}, httpx.BadRequest("Pertemuan yang sudah selesai tidak bisa dihapus siswanya", err)
 		case errors.Is(err, ErrSiswaTerakhir):
 			return DetailPertemuan{}, httpx.BadRequest("Pertemuan minimal harus punya satu siswa", err)
 		case errors.As(err, &ditagih):
@@ -269,7 +289,6 @@ func (s *Service) UbahSiswaPertemuan(ctx context.Context, id, siswaID uuid.UUID,
 	detail, err := s.repo.UbahSiswaPertemuan(ctx, u)
 	if err != nil {
 		var ditagih *SiswaSudahDitagih
-		var dinilai *SiswaSudahDinilai
 		var melebihi *BiayaMelebihiTarif
 		var tidakHadir *BiayaSaatTidakHadir
 		switch {
@@ -281,8 +300,6 @@ func (s *Service) UbahSiswaPertemuan(ctx context.Context, id, siswaID uuid.UUID,
 			return DetailPertemuan{}, httpx.BadRequest("Pertemuan yang sudah batal tidak bisa diubah siswanya", err)
 		case errors.As(err, &ditagih):
 			return DetailPertemuan{}, httpx.Conflict(fmt.Sprintf("Siswa %s sudah masuk tagihan, datanya tidak bisa diubah", ditagih.Nama), err)
-		case errors.As(err, &dinilai):
-			return DetailPertemuan{}, httpx.Conflict(fmt.Sprintf("Siswa %s sudah dinilai, kehadirannya tidak bisa diubah", dinilai.Nama), err)
 		case errors.As(err, &melebihi):
 			return DetailPertemuan{}, httpx.BadRequest(fmt.Sprintf("Potongan biaya siswa %s melebihi tarifnya (%s)", melebihi.Nama, melebihi.Tarif.StringFixed(2)), err)
 		case errors.As(err, &tidakHadir):
@@ -340,6 +357,8 @@ func (s *Service) TambahTutorPertemuan(ctx context.Context, id uuid.UUID, body T
 			return DetailPertemuan{}, httpx.NotFound("Pertemuan tidak ditemukan", err)
 		case errors.Is(err, ErrPertemuanBatal):
 			return DetailPertemuan{}, httpx.BadRequest("Pertemuan yang sudah batal tidak bisa ditambah tutornya", err)
+		case errors.Is(err, ErrPertemuanSelesai):
+			return DetailPertemuan{}, httpx.BadRequest("Pertemuan yang sudah selesai tidak bisa ditambah tutornya", err)
 		case errors.Is(err, ErrTutorMelebihiBatas):
 			return DetailPertemuan{}, httpx.BadRequest(fmt.Sprintf("Maksimal %d tutor per pertemuan", maksTutor), err)
 		case errors.As(err, &tutorTidakValid):
@@ -368,6 +387,8 @@ func (s *Service) HapusTutorPertemuan(ctx context.Context, id, tutorID uuid.UUID
 			return DetailPertemuan{}, httpx.NotFound("Tutor tidak terdaftar di pertemuan ini", err)
 		case errors.Is(err, ErrPertemuanBatal):
 			return DetailPertemuan{}, httpx.BadRequest("Pertemuan yang sudah batal tidak bisa diubah tutornya", err)
+		case errors.Is(err, ErrPertemuanSelesai):
+			return DetailPertemuan{}, httpx.BadRequest("Pertemuan yang sudah selesai tidak bisa dihapus tutornya", err)
 		case errors.Is(err, ErrTutorTerakhir):
 			return DetailPertemuan{}, httpx.BadRequest("Pertemuan minimal harus punya satu tutor", err)
 		case errors.As(err, &diproses):
@@ -378,6 +399,204 @@ func (s *Service) HapusTutorPertemuan(ctx context.Context, id, tutorID uuid.UUID
 		return DetailPertemuan{}, err
 	}
 	return detail, nil
+}
+
+func (s *Service) UbahStatusPertemuan(ctx context.Context, a Aktor, id uuid.UUID, body UbahStatusRequest) (DetailPertemuan, error) {
+	status, err := validasiUbahStatus(a, body)
+	if err != nil {
+		return DetailPertemuan{}, err
+	}
+
+	detail, err := s.repo.UbahStatusPertemuan(ctx, a, id, status)
+	if err != nil {
+		var kurang *ProgresBelumLengkap
+		var ditagih *SiswaSudahDitagih
+		var diproses *HonorTutorSudahDiproses
+		switch {
+		case errors.Is(err, ErrPertemuanTidakDitemukan):
+			return DetailPertemuan{}, httpx.NotFound("Pertemuan tidak ditemukan", err)
+		case errors.Is(err, ErrBukanTutorPertemuan):
+			return DetailPertemuan{}, httpx.Forbidden("Kamu bukan tutor pertemuan ini")
+		case errors.Is(err, ErrPertemuanSelesai):
+			return DetailPertemuan{}, httpx.BadRequest("Pertemuan yang sudah selesai tidak bisa diubah statusnya", err)
+		case errors.Is(err, ErrPertemuanBatal):
+			return DetailPertemuan{}, httpx.BadRequest("Pertemuan yang sudah batal tidak bisa diubah statusnya", err)
+		case errors.As(err, &kurang):
+			return DetailPertemuan{}, httpx.BadRequest("Pertemuan belum bisa diselesaikan: "+strings.Join(kurang.Kurang, ", "), err)
+		case errors.Is(err, ErrPertemuanSudahAbsensi):
+			return DetailPertemuan{}, httpx.BadRequest("Pertemuan yang sudah diabsen tidak bisa dibatalkan", err)
+		case errors.As(err, &ditagih):
+			return DetailPertemuan{}, httpx.Conflict(fmt.Sprintf("Siswa %s sudah masuk tagihan, pertemuan tidak bisa dibatalkan", ditagih.Nama), err)
+		case errors.As(err, &diproses):
+			return DetailPertemuan{}, httpx.Conflict(fmt.Sprintf("Honor tutor %s sudah diproses, pertemuan tidak bisa dibatalkan", diproses.Nama), err)
+		}
+		return DetailPertemuan{}, err
+	}
+	return detail, nil
+}
+
+func validasiUbahStatus(a Aktor, body UbahStatusRequest) (string, error) {
+	status := strings.TrimSpace(body.Status)
+	switch status {
+	case "":
+		return "", httpx.BadRequest("Status wajib diisi", nil)
+	case statusSelesai:
+	case statusBatal:
+		if !a.IsOwner {
+			return "", httpx.Forbidden("Hanya owner yang bisa membatalkan pertemuan")
+		}
+	default:
+		return "", httpx.BadRequest("Status harus selesai atau batal", nil)
+	}
+	return status, nil
+}
+
+func (s *Service) UploadDokumentasi(ctx context.Context, a Aktor, id uuid.UUID, in UploadDokumentasiInput) ([]DetailDokumentasi, error) {
+	keterangan, err := validasiUploadDokumentasi(in)
+	if err != nil {
+		return nil, err
+	}
+
+	foto, tutup, err := siapkanFoto(id, in.Foto, keterangan)
+	if err != nil {
+		return nil, err
+	}
+	defer tutup()
+
+	list, err := s.repo.UploadDokumentasi(ctx, a, id, foto)
+	if err != nil {
+		var lebih *DokumentasiMelebihiBatas
+		switch {
+		case errors.Is(err, ErrPertemuanTidakDitemukan):
+			return nil, httpx.NotFound("Pertemuan tidak ditemukan", err)
+		case errors.Is(err, ErrBukanTutorPertemuan):
+			return nil, httpx.Forbidden("Kamu bukan tutor pertemuan ini")
+		case errors.Is(err, ErrPertemuanSelesai):
+			return nil, httpx.BadRequest("Pertemuan yang sudah selesai tidak bisa ditambah dokumentasinya", err)
+		case errors.Is(err, ErrPertemuanBatal):
+			return nil, httpx.BadRequest("Pertemuan yang sudah batal tidak bisa ditambah dokumentasinya", err)
+		case errors.As(err, &lebih):
+			return nil, httpx.BadRequest(fmt.Sprintf("Dokumentasi maksimal %d foto per pertemuan, sudah ada %d", maksFoto, lebih.Sudah), err)
+		}
+		return nil, err
+	}
+	return list, nil
+}
+
+func validasiUploadDokumentasi(in UploadDokumentasiInput) ([]string, error) {
+	if len(in.Foto) == 0 {
+		return nil, httpx.BadRequest("Foto dokumentasi wajib diisi", nil)
+	}
+	if len(in.Foto) > maksFoto {
+		return nil, httpx.BadRequest(fmt.Sprintf("Foto dokumentasi maksimal %d", maksFoto), nil)
+	}
+	if len(in.Keterangan) > len(in.Foto) {
+		return nil, httpx.BadRequest("Jumlah keterangan tidak boleh melebihi jumlah foto", nil)
+	}
+
+	keterangan := make([]string, len(in.Foto))
+	for i, k := range in.Keterangan {
+		k = strings.TrimSpace(k)
+		if utf8.RuneCountInString(k) > maksKeteranganFoto {
+			return nil, httpx.BadRequest(fmt.Sprintf("Keterangan foto ke-%d maksimal %d karakter", i+1, maksKeteranganFoto), nil)
+		}
+		keterangan[i] = k
+	}
+	for i, fh := range in.Foto {
+		if fh.Size > maksUkuranFoto {
+			return nil, httpx.BadRequest(fmt.Sprintf("Foto ke-%d maksimal %d MB", i+1, maksUkuranFoto>>20), nil)
+		}
+	}
+	return keterangan, nil
+}
+
+func (s *Service) HapusDokumentasi(ctx context.Context, a Aktor, id, dokumentasiID uuid.UUID) ([]DetailDokumentasi, error) {
+	list, err := s.repo.HapusDokumentasi(ctx, a, id, dokumentasiID)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrPertemuanTidakDitemukan):
+			return nil, httpx.NotFound("Pertemuan tidak ditemukan", err)
+		case errors.Is(err, ErrDokumentasiTidakDitemukan):
+			return nil, httpx.NotFound("Dokumentasi tidak ditemukan", err)
+		case errors.Is(err, ErrBukanPengunggah):
+			return nil, httpx.Forbidden("Kamu hanya bisa menghapus dokumentasi yang kamu upload sendiri")
+		case errors.Is(err, ErrPertemuanSelesai):
+			return nil, httpx.BadRequest("Dokumentasi pertemuan yang sudah selesai tidak bisa dihapus", err)
+		case errors.Is(err, ErrPertemuanBatal):
+			return nil, httpx.BadRequest("Dokumentasi pertemuan yang sudah batal tidak bisa dihapus", err)
+		}
+		return nil, err
+	}
+	return list, nil
+}
+
+func siapkanFoto(pertemuanID uuid.UUID, headers []*multipart.FileHeader, keterangan []string) ([]FotoBaru, func(), error) {
+	var files []multipart.File
+	tutup := func() {
+		for _, f := range files {
+			f.Close()
+		}
+	}
+
+	foto := make([]FotoBaru, 0, len(headers))
+	for i, fh := range headers {
+		f, err := fh.Open()
+		if err != nil {
+			tutup()
+			return nil, nil, fmt.Errorf("buka foto ke-%d: %w", i+1, err)
+		}
+		files = append(files, f)
+
+		contentType, ekstensi, err := deteksiFoto(f)
+		if err != nil {
+			tutup()
+			return nil, nil, fmt.Errorf("baca foto ke-%d: %w", i+1, err)
+		}
+		if contentType == "" {
+			tutup()
+			return nil, nil, httpx.BadRequest(fmt.Sprintf("Foto ke-%d harus berformat JPG, PNG, WEBP, atau HEIC", i+1), nil)
+		}
+
+		id, err := uuid.NewV7()
+		if err != nil {
+			tutup()
+			return nil, nil, fmt.Errorf("buat id dokumentasi: %w", err)
+		}
+		foto = append(foto, FotoBaru{
+			ID:          id,
+			Key:         fmt.Sprintf("dokumentasi/%s/%s.%s", pertemuanID, id, ekstensi),
+			Isi:         f,
+			Ukuran:      fh.Size,
+			ContentType: contentType,
+			Keterangan:  keterangan[i],
+		})
+	}
+	return foto, tutup, nil
+}
+
+func deteksiFoto(f io.ReadSeeker) (string, string, error) {
+	kepala := make([]byte, 512)
+	n, err := io.ReadFull(f, kepala)
+	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		return "", "", err
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return "", "", err
+	}
+	kepala = kepala[:n]
+
+	switch http.DetectContentType(kepala) {
+	case "image/jpeg":
+		return "image/jpeg", "jpg", nil
+	case "image/png":
+		return "image/png", "png", nil
+	case "image/webp":
+		return "image/webp", "webp", nil
+	}
+	if len(kepala) >= 12 && string(kepala[4:8]) == "ftyp" && brandHEIC[string(kepala[8:12])] {
+		return "image/heic", "heic", nil
+	}
+	return "", "", nil
 }
 
 func validasiUbahTutor(id, tutorID uuid.UUID, body UbahTutorRequest) (UbahTutor, error) {
@@ -424,19 +643,11 @@ func validasiUbahTutor(id, tutorID uuid.UUID, body UbahTutorRequest) (UbahTutor,
 }
 
 func validasiUbahSiswa(id, siswaID uuid.UUID, body UbahSiswaRequest) (UbahSiswa, error) {
-	if !body.Kehadiran.Set && !body.BiayaTambahan.Set && !body.Catatan.Set {
+	if !body.BiayaTambahan.Set && !body.Catatan.Set {
 		return UbahSiswa{}, httpx.BadRequest("Tidak ada data yang diubah", nil)
 	}
 
 	u := UbahSiswa{PertemuanID: id, SiswaID: siswaID}
-
-	if body.Kehadiran.Set {
-		if body.Kehadiran.Null {
-			return UbahSiswa{}, httpx.BadRequest("Kehadiran tidak boleh kosong", nil)
-		}
-		u.SetKehadiran = true
-		u.Kehadiran = body.Kehadiran.V
-	}
 
 	if body.BiayaTambahan.Set {
 		if body.BiayaTambahan.Null {

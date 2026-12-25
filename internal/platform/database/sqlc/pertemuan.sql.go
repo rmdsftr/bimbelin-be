@@ -91,6 +91,40 @@ func (q *Queries) CariBentrokTutor(ctx context.Context, arg CariBentrokTutorPara
 	return i, err
 }
 
+const cariKeuanganPertemuan = `-- name: CariKeuanganPertemuan :one
+SELECT
+    COALESCE((
+        SELECT s.nama_siswa
+        FROM pertemuan_siswa ps
+        JOIN siswa s ON s.id = ps.siswa_id
+        WHERE ps.pertemuan_id = $1::uuid
+          AND EXISTS (SELECT 1 FROM tagihan_item ti WHERE ti.pertemuan_siswa_id = ps.id)
+        ORDER BY LOWER(s.nama_siswa)
+        LIMIT 1
+    ), '')::text AS siswa_ditagih,
+    COALESCE((
+        SELECT u.nama
+        FROM pertemuan_tutor pt
+        JOIN users u ON u.id = pt.tutor_id
+        WHERE pt.pertemuan_id = $1::uuid
+          AND EXISTS (SELECT 1 FROM honor_item hi WHERE hi.pertemuan_tutor_id = pt.id)
+        ORDER BY LOWER(u.nama)
+        LIMIT 1
+    ), '')::text AS tutor_honor_diproses
+`
+
+type CariKeuanganPertemuanRow struct {
+	SiswaDitagih       string `json:"siswa_ditagih"`
+	TutorHonorDiproses string `json:"tutor_honor_diproses"`
+}
+
+func (q *Queries) CariKeuanganPertemuan(ctx context.Context, pertemuanID uuid.UUID) (CariKeuanganPertemuanRow, error) {
+	row := q.db.QueryRow(ctx, cariKeuanganPertemuan, pertemuanID)
+	var i CariKeuanganPertemuanRow
+	err := row.Scan(&i.SiswaDitagih, &i.TutorHonorDiproses)
+	return i, err
+}
+
 const countPertemuan = `-- name: CountPertemuan :one
 SELECT COUNT(*)
 FROM pertemuan p
@@ -130,6 +164,35 @@ func (q *Queries) CountPertemuan(ctx context.Context, arg CountPertemuanParams) 
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const createDokumentasiPertemuan = `-- name: CreateDokumentasiPertemuan :exec
+INSERT INTO dokumentasi_pertemuan (id, pertemuan_id, file_path, keterangan, uploaded_by)
+SELECT u.id, $1::uuid, u.file_path, NULLIF(u.keterangan, ''), $2::uuid
+FROM (
+    SELECT unnest($3::uuid[]) AS id,
+           unnest($4::text[]) AS file_path,
+           unnest($5::text[]) AS keterangan
+) AS u
+`
+
+type CreateDokumentasiPertemuanParams struct {
+	PertemuanID uuid.UUID   `json:"pertemuan_id"`
+	UploadedBy  uuid.UUID   `json:"uploaded_by"`
+	Ids         []uuid.UUID `json:"ids"`
+	FilePaths   []string    `json:"file_paths"`
+	Keterangan  []string    `json:"keterangan"`
+}
+
+func (q *Queries) CreateDokumentasiPertemuan(ctx context.Context, arg CreateDokumentasiPertemuanParams) error {
+	_, err := q.db.Exec(ctx, createDokumentasiPertemuan,
+		arg.PertemuanID,
+		arg.UploadedBy,
+		arg.Ids,
+		arg.FilePaths,
+		arg.Keterangan,
+	)
+	return err
 }
 
 const createPertemuan = `-- name: CreatePertemuan :one
@@ -217,6 +280,43 @@ func (q *Queries) CreatePertemuanTutor(ctx context.Context, arg CreatePertemuanT
 		arg.Honor,
 	)
 	return err
+}
+
+const finalkanPenilaianPertemuan = `-- name: FinalkanPenilaianPertemuan :exec
+UPDATE penilaian pn SET status = 'final'
+FROM pertemuan_siswa ps
+WHERE ps.id = pn.pertemuan_siswa_id
+  AND ps.pertemuan_id = $1::uuid
+  AND pn.status = 'draft'
+`
+
+func (q *Queries) FinalkanPenilaianPertemuan(ctx context.Context, pertemuanID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, finalkanPenilaianPertemuan, pertemuanID)
+	return err
+}
+
+const getDokumentasiUntukHapus = `-- name: GetDokumentasiUntukHapus :one
+SELECT id, file_path, uploaded_by
+FROM dokumentasi_pertemuan
+WHERE id = $1::uuid AND pertemuan_id = $2::uuid
+`
+
+type GetDokumentasiUntukHapusParams struct {
+	ID          uuid.UUID `json:"id"`
+	PertemuanID uuid.UUID `json:"pertemuan_id"`
+}
+
+type GetDokumentasiUntukHapusRow struct {
+	ID         uuid.UUID `json:"id"`
+	FilePath   string    `json:"file_path"`
+	UploadedBy uuid.UUID `json:"uploaded_by"`
+}
+
+func (q *Queries) GetDokumentasiUntukHapus(ctx context.Context, arg GetDokumentasiUntukHapusParams) (GetDokumentasiUntukHapusRow, error) {
+	row := q.db.QueryRow(ctx, getDokumentasiUntukHapus, arg.ID, arg.PertemuanID)
+	var i GetDokumentasiUntukHapusRow
+	err := row.Scan(&i.ID, &i.FilePath, &i.UploadedBy)
+	return i, err
 }
 
 const getMapelUntukPertemuan = `-- name: GetMapelUntukPertemuan :one
@@ -332,15 +432,7 @@ func (q *Queries) GetPertemuanSiswaUntukHapus(ctx context.Context, arg GetPertem
 
 const getPertemuanSiswaUntukUbah = `-- name: GetPertemuanSiswaUntukUbah :one
 SELECT ps.id, s.nama_siswa, ps.tarif, ps.is_hadir,
-       EXISTS (SELECT 1 FROM tagihan_item ti WHERE ti.pertemuan_siswa_id = ps.id) AS sudah_ditagih,
-       EXISTS (
-           SELECT 1 FROM penilaian pn
-           WHERE pn.pertemuan_siswa_id = ps.id
-             AND (pn.status = 'final' OR pn.catatan_tutor IS NOT NULL OR EXISTS (
-                 SELECT 1 FROM komponen_penilaian kp
-                 WHERE kp.penilaian_id = pn.id AND (kp.nilai IS NOT NULL OR kp.capaian_siswa IS NOT NULL)
-             ))
-       ) AS sudah_dinilai
+       EXISTS (SELECT 1 FROM tagihan_item ti WHERE ti.pertemuan_siswa_id = ps.id) AS sudah_ditagih
 FROM pertemuan_siswa ps
 JOIN siswa s ON s.id = ps.siswa_id
 WHERE ps.pertemuan_id = $1::uuid AND ps.siswa_id = $2::uuid
@@ -358,7 +450,6 @@ type GetPertemuanSiswaUntukUbahRow struct {
 	Tarif        decimal.Decimal `json:"tarif"`
 	IsHadir      bool            `json:"is_hadir"`
 	SudahDitagih bool            `json:"sudah_ditagih"`
-	SudahDinilai bool            `json:"sudah_dinilai"`
 }
 
 func (q *Queries) GetPertemuanSiswaUntukUbah(ctx context.Context, arg GetPertemuanSiswaUntukUbahParams) (GetPertemuanSiswaUntukUbahRow, error) {
@@ -370,7 +461,6 @@ func (q *Queries) GetPertemuanSiswaUntukUbah(ctx context.Context, arg GetPertemu
 		&i.Tarif,
 		&i.IsHadir,
 		&i.SudahDitagih,
-		&i.SudahDinilai,
 	)
 	return i, err
 }
@@ -509,6 +599,15 @@ func (q *Queries) GetProgresPertemuan(ctx context.Context, id uuid.UUID) (GetPro
 	return i, err
 }
 
+const hapusDokumentasi = `-- name: HapusDokumentasi :exec
+DELETE FROM dokumentasi_pertemuan WHERE id = $1
+`
+
+func (q *Queries) HapusDokumentasi(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, hapusDokumentasi, id)
+	return err
+}
+
 const hapusMateriPertemuan = `-- name: HapusMateriPertemuan :exec
 DELETE FROM pertemuan_materi WHERE pertemuan_id = $1
 `
@@ -554,6 +653,41 @@ func (q *Queries) HapusPertemuanTutor(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
+const hapusSemuaDokumentasiPertemuan = `-- name: HapusSemuaDokumentasiPertemuan :many
+DELETE FROM dokumentasi_pertemuan WHERE pertemuan_id = $1 RETURNING file_path
+`
+
+func (q *Queries) HapusSemuaDokumentasiPertemuan(ctx context.Context, pertemuanID uuid.UUID) ([]string, error) {
+	rows, err := q.db.Query(ctx, hapusSemuaDokumentasiPertemuan, pertemuanID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var file_path string
+		if err := rows.Scan(&file_path); err != nil {
+			return nil, err
+		}
+		items = append(items, file_path)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const hitungDokumentasiPertemuan = `-- name: HitungDokumentasiPertemuan :one
+SELECT COUNT(*) FROM dokumentasi_pertemuan WHERE pertemuan_id = $1
+`
+
+func (q *Queries) HitungDokumentasiPertemuan(ctx context.Context, pertemuanID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, hitungDokumentasiPertemuan, pertemuanID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const hitungRingkasanPertemuan = `-- name: HitungRingkasanPertemuan :exec
 UPDATE pertemuan p SET
     total_pertemuan  = COALESCE((SELECT SUM(ps.tarif + ps.biaya_tambahan) FROM pertemuan_siswa ps WHERE ps.pertemuan_id = p.id AND ps.is_hadir), 0),
@@ -564,6 +698,50 @@ WHERE p.id = $1::uuid
 func (q *Queries) HitungRingkasanPertemuan(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, hitungRingkasanPertemuan, id)
 	return err
+}
+
+const listDokumentasiPertemuan = `-- name: ListDokumentasiPertemuan :many
+SELECT d.id, d.file_path, d.keterangan, d.uploaded_by, u.nama AS nama_pengunggah, d.created_at
+FROM dokumentasi_pertemuan d
+JOIN users u ON u.id = d.uploaded_by
+WHERE d.pertemuan_id = $1
+ORDER BY d.created_at, d.id
+`
+
+type ListDokumentasiPertemuanRow struct {
+	ID             uuid.UUID          `json:"id"`
+	FilePath       string             `json:"file_path"`
+	Keterangan     *string            `json:"keterangan"`
+	UploadedBy     uuid.UUID          `json:"uploaded_by"`
+	NamaPengunggah string             `json:"nama_pengunggah"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
+func (q *Queries) ListDokumentasiPertemuan(ctx context.Context, pertemuanID uuid.UUID) ([]ListDokumentasiPertemuanRow, error) {
+	rows, err := q.db.Query(ctx, listDokumentasiPertemuan, pertemuanID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDokumentasiPertemuanRow{}
+	for rows.Next() {
+		var i ListDokumentasiPertemuanRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.FilePath,
+			&i.Keterangan,
+			&i.UploadedBy,
+			&i.NamaPengunggah,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listMateriDetailPertemuan = `-- name: ListMateriDetailPertemuan :many
@@ -1144,15 +1322,12 @@ func (q *Queries) TambahMateriPertemuan(ctx context.Context, arg TambahMateriPer
 
 const ubahPertemuanSiswa = `-- name: UbahPertemuanSiswa :exec
 UPDATE pertemuan_siswa ps
-SET is_hadir = CASE WHEN $1::boolean THEN $2::boolean ELSE ps.is_hadir END,
-    biaya_tambahan = CASE WHEN $3::boolean THEN $4::numeric ELSE ps.biaya_tambahan END,
-    catatan = CASE WHEN $5::boolean THEN $6::text ELSE ps.catatan END
-WHERE ps.id = $7::uuid
+SET biaya_tambahan = CASE WHEN $1::boolean THEN $2::numeric ELSE ps.biaya_tambahan END,
+    catatan = CASE WHEN $3::boolean THEN $4::text ELSE ps.catatan END
+WHERE ps.id = $5::uuid
 `
 
 type UbahPertemuanSiswaParams struct {
-	SetKehadiran     bool            `json:"set_kehadiran"`
-	Kehadiran        bool            `json:"kehadiran"`
 	SetBiayaTambahan bool            `json:"set_biaya_tambahan"`
 	BiayaTambahan    decimal.Decimal `json:"biaya_tambahan"`
 	SetCatatan       bool            `json:"set_catatan"`
@@ -1162,8 +1337,6 @@ type UbahPertemuanSiswaParams struct {
 
 func (q *Queries) UbahPertemuanSiswa(ctx context.Context, arg UbahPertemuanSiswaParams) error {
 	_, err := q.db.Exec(ctx, ubahPertemuanSiswa,
-		arg.SetKehadiran,
-		arg.Kehadiran,
 		arg.SetBiayaTambahan,
 		arg.BiayaTambahan,
 		arg.SetCatatan,
@@ -1196,5 +1369,19 @@ func (q *Queries) UbahPertemuanTutor(ctx context.Context, arg UbahPertemuanTutor
 		arg.HonorTambahan,
 		arg.ID,
 	)
+	return err
+}
+
+const ubahStatusPertemuan = `-- name: UbahStatusPertemuan :exec
+UPDATE pertemuan SET status = $1::status_pertemuan_enum WHERE id = $2::uuid
+`
+
+type UbahStatusPertemuanParams struct {
+	Status StatusPertemuanEnum `json:"status"`
+	ID     uuid.UUID           `json:"id"`
+}
+
+func (q *Queries) UbahStatusPertemuan(ctx context.Context, arg UbahStatusPertemuanParams) error {
+	_, err := q.db.Exec(ctx, ubahStatusPertemuan, arg.Status, arg.ID)
 	return err
 }
