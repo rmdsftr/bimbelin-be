@@ -16,10 +16,10 @@ import (
 )
 
 const (
-	maksSiswa    = 50
-	maksPengajar = 10
-	maksMateri   = 20
-	menitSehari  = 24 * 60
+	maksSiswa   = 50
+	maksTutor   = 10
+	maksMateri  = 20
+	menitSehari = 24 * 60
 )
 
 var (
@@ -58,7 +58,7 @@ func (s *Service) CreatePertemuan(ctx context.Context, createdBy uuid.UUID, body
 
 	created, err := s.repo.CreatePertemuan(ctx, n)
 	if err != nil {
-		var pengajar *PengajarTidakValid
+		var tutorTidakValid *TutorTidakValid
 		var tidakAda *SiswaTidakDitemukan
 		var nonaktif *SiswaNonaktif
 		var tanpaTarif *SiswaTanpaTarif
@@ -66,13 +66,13 @@ func (s *Service) CreatePertemuan(ctx context.Context, createdBy uuid.UUID, body
 		var melebihi *HonorMelebihiTotal
 		switch {
 		case errors.As(err, &melebihi):
-			return Pertemuan{}, httpx.BadRequest(fmt.Sprintf("Total honor pengajar (%s) melebihi total tarif siswa (%s)", melebihi.TotalHonor.StringFixed(2), melebihi.TotalPertemuan.StringFixed(2)), err)
+			return Pertemuan{}, httpx.BadRequest(fmt.Sprintf("Total honor tutor (%s) melebihi total tarif siswa (%s)", melebihi.TotalHonor.StringFixed(2), melebihi.TotalPertemuan.StringFixed(2)), err)
 		case errors.Is(err, ErrMapelTidakDitemukan):
 			return Pertemuan{}, httpx.BadRequest("Mapel tidak ditemukan", err)
 		case errors.Is(err, ErrMapelNonaktif):
 			return Pertemuan{}, httpx.BadRequest("Mapel sudah nonaktif", err)
-		case errors.As(err, &pengajar):
-			return Pertemuan{}, httpx.BadRequest(fmt.Sprintf("Pengajar dengan id %s tidak terdaftar di mapel ini atau nonaktif", pengajar.ID), err)
+		case errors.As(err, &tutorTidakValid):
+			return Pertemuan{}, httpx.BadRequest(fmt.Sprintf("Tutor dengan id %s tidak terdaftar di mapel ini atau nonaktif", tutorTidakValid.ID), err)
 		case errors.As(err, &tidakAda):
 			return Pertemuan{}, httpx.BadRequest(fmt.Sprintf("Siswa dengan id %s tidak ditemukan", tidakAda.ID), err)
 		case errors.As(err, &nonaktif):
@@ -106,22 +106,22 @@ func (s *Service) GetDetailPertemuan(ctx context.Context, id uuid.UUID) (DetailP
 	return detail, nil
 }
 
-func (s *Service) GetDetailPertemuanPengajar(ctx context.Context, tutorID, id uuid.UUID) (DetailPertemuanPengajar, error) {
+func (s *Service) GetDetailPertemuanUntukTutor(ctx context.Context, tutorID, id uuid.UUID) (DetailPertemuanUntukTutor, error) {
 	detail, err := s.GetDetailPertemuan(ctx, id)
 	if err != nil {
-		return DetailPertemuanPengajar{}, err
+		return DetailPertemuanUntukTutor{}, err
 	}
-	hasil, ok := untukPengajar(detail, tutorID)
+	hasil, ok := untukTutor(detail, tutorID)
 	if !ok {
-		return DetailPertemuanPengajar{}, httpx.Forbidden("Kamu bukan pengajar pertemuan ini")
+		return DetailPertemuanUntukTutor{}, httpx.Forbidden("Kamu bukan tutor pertemuan ini")
 	}
 	return hasil, nil
 }
 
-func untukPengajar(d DetailPertemuan, tutorID uuid.UUID) (DetailPertemuanPengajar, bool) {
+func untukTutor(d DetailPertemuan, tutorID uuid.UUID) (DetailPertemuanUntukTutor, bool) {
 	p := d.Pertemuan
-	hasil := DetailPertemuanPengajar{
-		Pertemuan: InfoPertemuanPengajar{
+	hasil := DetailPertemuanUntukTutor{
+		Pertemuan: InfoPertemuanUntukTutor{
 			PertemuanID:    p.PertemuanID,
 			MapelID:        p.MapelID,
 			NamaMapel:      p.NamaMapel,
@@ -135,13 +135,14 @@ func untukPengajar(d DetailPertemuan, tutorID uuid.UUID) (DetailPertemuanPengaja
 			DibuatOleh:     p.DibuatOleh,
 			DiperbaruiPada: p.DiperbaruiPada,
 		},
-		Siswa:  make([]DetailSiswaPengajar, 0, len(d.Siswa)),
-		Tutor:  make([]DetailTutorPengajar, 0, len(d.Tutor)),
-		Materi: d.Materi,
+		Progres: d.Progres,
+		Siswa:   make([]DetailSiswaUntukTutor, 0, len(d.Siswa)),
+		Tutor:   make([]DetailTutorUntukTutor, 0, len(d.Tutor)),
+		Materi:  d.Materi,
 	}
 
 	for _, sw := range d.Siswa {
-		hasil.Siswa = append(hasil.Siswa, DetailSiswaPengajar{
+		hasil.Siswa = append(hasil.Siswa, DetailSiswaUntukTutor{
 			PertemuanSiswaID: sw.PertemuanSiswaID,
 			SiswaID:          sw.SiswaID,
 			NamaSiswa:        sw.NamaSiswa,
@@ -152,7 +153,7 @@ func untukPengajar(d DetailPertemuan, tutorID uuid.UUID) (DetailPertemuanPengaja
 
 	terdaftar := false
 	for _, t := range d.Tutor {
-		baris := DetailTutorPengajar{
+		baris := DetailTutorUntukTutor{
 			PertemuanTutorID: t.PertemuanTutorID,
 			TutorID:          t.TutorID,
 			NamaTutor:        t.NamaTutor,
@@ -179,17 +180,20 @@ func (s *Service) SimpanMateriPertemuan(ctx context.Context, a Aktor, id uuid.UU
 	if err != nil {
 		var tidakValid *MateriTidakValid
 		var nonaktif *MateriNonaktif
+		var dipakai *MateriDipakaiPenilaian
 		switch {
 		case errors.Is(err, ErrPertemuanTidakDitemukan):
 			return nil, httpx.NotFound("Pertemuan tidak ditemukan", err)
-		case errors.Is(err, ErrBukanPengajarPertemuan):
-			return nil, httpx.Forbidden("Kamu bukan pengajar pertemuan ini")
+		case errors.Is(err, ErrBukanTutorPertemuan):
+			return nil, httpx.Forbidden("Kamu bukan tutor pertemuan ini")
 		case errors.Is(err, ErrPertemuanBatal):
 			return nil, httpx.BadRequest("Pertemuan yang sudah batal tidak bisa diubah materinya", err)
 		case errors.As(err, &tidakValid):
 			return nil, httpx.BadRequest(fmt.Sprintf("Materi dengan id %d tidak ditemukan di mapel pertemuan ini", tidakValid.ID), err)
 		case errors.As(err, &nonaktif):
 			return nil, httpx.BadRequest(fmt.Sprintf("Materi %s sudah nonaktif", nonaktif.Topik), err)
+		case errors.As(err, &dipakai):
+			return nil, httpx.Conflict(fmt.Sprintf("Materi %s sudah dipakai di penilaian pertemuan ini, hapus dulu komponen penilaiannya", dipakai.Topik), err)
 		}
 		return nil, err
 	}
@@ -278,7 +282,7 @@ func (s *Service) UbahSiswaPertemuan(ctx context.Context, id, siswaID uuid.UUID,
 		case errors.As(err, &ditagih):
 			return DetailPertemuan{}, httpx.Conflict(fmt.Sprintf("Siswa %s sudah masuk tagihan, datanya tidak bisa diubah", ditagih.Nama), err)
 		case errors.As(err, &dinilai):
-			return DetailPertemuan{}, httpx.Conflict(fmt.Sprintf("Siswa %s sudah dinilai, datanya tidak bisa diubah", dinilai.Nama), err)
+			return DetailPertemuan{}, httpx.Conflict(fmt.Sprintf("Siswa %s sudah dinilai, kehadirannya tidak bisa diubah", dinilai.Nama), err)
 		case errors.As(err, &melebihi):
 			return DetailPertemuan{}, httpx.BadRequest(fmt.Sprintf("Potongan biaya siswa %s melebihi tarifnya (%s)", melebihi.Nama, melebihi.Tarif.StringFixed(2)), err)
 		case errors.As(err, &tidakHadir):
@@ -304,15 +308,15 @@ func (s *Service) UbahTutorPertemuan(ctx context.Context, id, tutorID uuid.UUID,
 		case errors.Is(err, ErrPertemuanTidakDitemukan):
 			return DetailPertemuan{}, httpx.NotFound("Pertemuan tidak ditemukan", err)
 		case errors.Is(err, ErrTutorTidakTerdaftar):
-			return DetailPertemuan{}, httpx.NotFound("Pengajar tidak terdaftar di pertemuan ini", err)
+			return DetailPertemuan{}, httpx.NotFound("Tutor tidak terdaftar di pertemuan ini", err)
 		case errors.Is(err, ErrPertemuanBatal):
 			return DetailPertemuan{}, httpx.BadRequest("Pertemuan yang sudah batal tidak bisa diubah honornya", err)
 		case errors.As(err, &minus):
-			return DetailPertemuan{}, httpx.BadRequest(fmt.Sprintf("Total honor pengajar %s tidak boleh minus", minus.Nama), err)
+			return DetailPertemuan{}, httpx.BadRequest(fmt.Sprintf("Total honor tutor %s tidak boleh minus", minus.Nama), err)
 		case errors.As(err, &melebihi):
-			return DetailPertemuan{}, httpx.BadRequest(fmt.Sprintf("Total honor pengajar (%s) melebihi total pertemuan (%s)", melebihi.TotalHonor.StringFixed(2), melebihi.TotalPertemuan.StringFixed(2)), err)
+			return DetailPertemuan{}, httpx.BadRequest(fmt.Sprintf("Total honor tutor (%s) melebihi total pertemuan (%s)", melebihi.TotalHonor.StringFixed(2), melebihi.TotalPertemuan.StringFixed(2)), err)
 		case errors.As(err, &diproses):
-			return DetailPertemuan{}, httpx.Conflict(fmt.Sprintf("Honor pengajar %s sudah diproses, tidak bisa diubah", diproses.Nama), err)
+			return DetailPertemuan{}, httpx.Conflict(fmt.Sprintf("Honor tutor %s sudah diproses, tidak bisa diubah", diproses.Nama), err)
 		}
 		return DetailPertemuan{}, err
 	}
@@ -320,14 +324,14 @@ func (s *Service) UbahTutorPertemuan(ctx context.Context, id, tutorID uuid.UUID,
 }
 
 func (s *Service) TambahTutorPertemuan(ctx context.Context, id uuid.UUID, body TambahTutorRequest) (DetailPertemuan, error) {
-	tutor, err := validasiPengajar(body.Tutor)
+	tutor, err := validasiTutor(body.Tutor)
 	if err != nil {
 		return DetailPertemuan{}, err
 	}
 
 	detail, err := s.repo.TambahTutorPertemuan(ctx, id, tutor)
 	if err != nil {
-		var pengajar *PengajarTidakValid
+		var tutorTidakValid *TutorTidakValid
 		var sudahAda *TutorSudahAda
 		var melebihi *HonorMelebihiTotal
 		var bentrok *JadwalBentrok
@@ -335,15 +339,15 @@ func (s *Service) TambahTutorPertemuan(ctx context.Context, id uuid.UUID, body T
 		case errors.Is(err, ErrPertemuanTidakDitemukan):
 			return DetailPertemuan{}, httpx.NotFound("Pertemuan tidak ditemukan", err)
 		case errors.Is(err, ErrPertemuanBatal):
-			return DetailPertemuan{}, httpx.BadRequest("Pertemuan yang sudah batal tidak bisa ditambah pengajarnya", err)
-		case errors.Is(err, ErrPengajarMelebihiBatas):
-			return DetailPertemuan{}, httpx.BadRequest(fmt.Sprintf("Maksimal %d pengajar per pertemuan", maksPengajar), err)
-		case errors.As(err, &pengajar):
-			return DetailPertemuan{}, httpx.BadRequest(fmt.Sprintf("Pengajar dengan id %s tidak terdaftar di mapel ini atau nonaktif", pengajar.ID), err)
+			return DetailPertemuan{}, httpx.BadRequest("Pertemuan yang sudah batal tidak bisa ditambah tutornya", err)
+		case errors.Is(err, ErrTutorMelebihiBatas):
+			return DetailPertemuan{}, httpx.BadRequest(fmt.Sprintf("Maksimal %d tutor per pertemuan", maksTutor), err)
+		case errors.As(err, &tutorTidakValid):
+			return DetailPertemuan{}, httpx.BadRequest(fmt.Sprintf("Tutor dengan id %s tidak terdaftar di mapel ini atau nonaktif", tutorTidakValid.ID), err)
 		case errors.As(err, &melebihi):
-			return DetailPertemuan{}, httpx.BadRequest(fmt.Sprintf("Total honor pengajar (%s) melebihi total pertemuan (%s)", melebihi.TotalHonor.StringFixed(2), melebihi.TotalPertemuan.StringFixed(2)), err)
+			return DetailPertemuan{}, httpx.BadRequest(fmt.Sprintf("Total honor tutor (%s) melebihi total pertemuan (%s)", melebihi.TotalHonor.StringFixed(2), melebihi.TotalPertemuan.StringFixed(2)), err)
 		case errors.As(err, &sudahAda):
-			return DetailPertemuan{}, httpx.Conflict(fmt.Sprintf("Pengajar %s sudah ada di pertemuan ini", sudahAda.Nama), err)
+			return DetailPertemuan{}, httpx.Conflict(fmt.Sprintf("Tutor %s sudah ada di pertemuan ini", sudahAda.Nama), err)
 		case errors.As(err, &bentrok):
 			return DetailPertemuan{}, httpx.Conflict(fmt.Sprintf("Jadwal %s %s bentrok dengan pertemuan pukul %s–%s", bentrok.Jenis, bentrok.Nama, bentrok.Mulai, bentrok.Selesai), err)
 		}
@@ -356,20 +360,20 @@ func (s *Service) HapusTutorPertemuan(ctx context.Context, id, tutorID uuid.UUID
 	detail, err := s.repo.HapusTutorPertemuan(ctx, id, tutorID)
 	if err != nil {
 		var diproses *HonorTutorSudahDiproses
-		var menilai *PengajarSudahMenilai
+		var menilai *TutorSudahMenilai
 		switch {
 		case errors.Is(err, ErrPertemuanTidakDitemukan):
 			return DetailPertemuan{}, httpx.NotFound("Pertemuan tidak ditemukan", err)
 		case errors.Is(err, ErrTutorTidakTerdaftar):
-			return DetailPertemuan{}, httpx.NotFound("Pengajar tidak terdaftar di pertemuan ini", err)
+			return DetailPertemuan{}, httpx.NotFound("Tutor tidak terdaftar di pertemuan ini", err)
 		case errors.Is(err, ErrPertemuanBatal):
-			return DetailPertemuan{}, httpx.BadRequest("Pertemuan yang sudah batal tidak bisa diubah pengajarnya", err)
-		case errors.Is(err, ErrPengajarTerakhir):
-			return DetailPertemuan{}, httpx.BadRequest("Pertemuan minimal harus punya satu pengajar", err)
+			return DetailPertemuan{}, httpx.BadRequest("Pertemuan yang sudah batal tidak bisa diubah tutornya", err)
+		case errors.Is(err, ErrTutorTerakhir):
+			return DetailPertemuan{}, httpx.BadRequest("Pertemuan minimal harus punya satu tutor", err)
 		case errors.As(err, &diproses):
-			return DetailPertemuan{}, httpx.Conflict(fmt.Sprintf("Honor pengajar %s sudah diproses, tidak bisa dihapus", diproses.Nama), err)
+			return DetailPertemuan{}, httpx.Conflict(fmt.Sprintf("Honor tutor %s sudah diproses, tidak bisa dihapus", diproses.Nama), err)
 		case errors.As(err, &menilai):
-			return DetailPertemuan{}, httpx.Conflict(fmt.Sprintf("Pengajar %s sudah memberi penilaian di pertemuan ini, tidak bisa dihapus", menilai.Nama), err)
+			return DetailPertemuan{}, httpx.Conflict(fmt.Sprintf("Tutor %s sudah memberi penilaian di pertemuan ini, tidak bisa dihapus", menilai.Nama), err)
 		}
 		return DetailPertemuan{}, err
 	}
@@ -574,7 +578,7 @@ func validasiPertemuanBaru(createdBy uuid.UUID, body CreatePertemuanRequest) (Ne
 		return NewPertemuan{}, err
 	}
 
-	tutor, err := validasiPengajar(body.Tutor)
+	tutor, err := validasiTutor(body.Tutor)
 	if err != nil {
 		return NewPertemuan{}, err
 	}
@@ -656,12 +660,12 @@ func validasiSiswa(input []SiswaInput) ([]uuid.UUID, error) {
 	return ids, nil
 }
 
-func validasiPengajar(input []TutorInput) ([]NewTutor, error) {
+func validasiTutor(input []TutorInput) ([]NewTutor, error) {
 	if len(input) == 0 {
-		return nil, httpx.BadRequest("Pengajar wajib dipilih", nil)
+		return nil, httpx.BadRequest("Tutor wajib dipilih", nil)
 	}
-	if len(input) > maksPengajar {
-		return nil, httpx.BadRequest(fmt.Sprintf("Maksimal %d pengajar per pertemuan", maksPengajar), nil)
+	if len(input) > maksTutor {
+		return nil, httpx.BadRequest(fmt.Sprintf("Maksimal %d tutor per pertemuan", maksTutor), nil)
 	}
 
 	tutor := make([]NewTutor, 0, len(input))
@@ -669,25 +673,25 @@ func validasiPengajar(input []TutorInput) ([]NewTutor, error) {
 	for i, t := range input {
 		id, err := uuid.Parse(strings.TrimSpace(t.TutorID))
 		if err != nil {
-			return nil, httpx.BadRequest(fmt.Sprintf("Id pengajar ke-%d tidak valid", i+1), err)
+			return nil, httpx.BadRequest(fmt.Sprintf("Id tutor ke-%d tidak valid", i+1), err)
 		}
 		if _, ok := seen[id]; ok {
-			return nil, httpx.BadRequest(fmt.Sprintf("Pengajar dengan id %s dikirim lebih dari sekali", id), nil)
+			return nil, httpx.BadRequest(fmt.Sprintf("Tutor dengan id %s dikirim lebih dari sekali", id), nil)
 		}
 		seen[id] = struct{}{}
 
 		if t.Honor == nil {
-			return nil, httpx.BadRequest(fmt.Sprintf("Honor pengajar ke-%d wajib diisi", i+1), nil)
+			return nil, httpx.BadRequest(fmt.Sprintf("Honor tutor ke-%d wajib diisi", i+1), nil)
 		}
 		honor := *t.Honor
 		if honor.IsNegative() {
-			return nil, httpx.BadRequest(fmt.Sprintf("Honor pengajar ke-%d tidak boleh negatif", i+1), nil)
+			return nil, httpx.BadRequest(fmt.Sprintf("Honor tutor ke-%d tidak boleh negatif", i+1), nil)
 		}
 		if !honor.Equal(honor.Round(2)) {
-			return nil, httpx.BadRequest(fmt.Sprintf("Honor pengajar ke-%d maksimal 2 angka di belakang koma", i+1), nil)
+			return nil, httpx.BadRequest(fmt.Sprintf("Honor tutor ke-%d maksimal 2 angka di belakang koma", i+1), nil)
 		}
 		if honor.GreaterThanOrEqual(batasNominal) {
-			return nil, httpx.BadRequest(fmt.Sprintf("Honor pengajar ke-%d melebihi batas maksimal", i+1), nil)
+			return nil, httpx.BadRequest(fmt.Sprintf("Honor tutor ke-%d melebihi batas maksimal", i+1), nil)
 		}
 
 		tutor = append(tutor, NewTutor{TutorID: id, Honor: honor})

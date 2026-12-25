@@ -182,13 +182,13 @@ type Jenjang struct {
 }
 
 type KomponenPenilaian struct {
-	ID             uuid.UUID `json:"id"`
-	PenilaianID    uuid.UUID `json:"penilaian_id"`
-	Urutan         int16     `json:"urutan"`
-	TujuanMateriID *int64    `json:"tujuan_materi_id"`
-	Komponen       string    `json:"komponen"`
-	CapaianSiswa   *string   `json:"capaian_siswa"`
-	Nilai          *int16    `json:"nilai"`
+	ID           uuid.UUID `json:"id"`
+	PenilaianID  uuid.UUID `json:"penilaian_id"`
+	Urutan       int16     `json:"urutan"`
+	Komponen     string    `json:"komponen"`
+	CapaianSiswa *string   `json:"capaian_siswa"`
+	Nilai        *int16    `json:"nilai"`
+	MateriID     int64     `json:"materi_id"`
 }
 
 type LaporanSiswa struct {
@@ -276,6 +276,7 @@ type Pertemuan struct {
 	TotalPertemuan decimal.Decimal     `json:"total_pertemuan"`
 	BagiHasilTutor decimal.Decimal     `json:"bagi_hasil_tutor"`
 	BagiHasilOwner *decimal.Decimal    `json:"bagi_hasil_owner"`
+	AbsensiAt      pgtype.Timestamptz  `json:"absensi_at"`
 }
 
 type PertemuanMateri struct {
@@ -350,13 +351,6 @@ type TarifSiswa struct {
 	MapelID   int64           `json:"mapel_id"`
 	Tarif     decimal.Decimal `json:"tarif"`
 	Catatan   *string         `json:"catatan"`
-}
-
-type TujuanMateri struct {
-	ID        int64  `json:"id"`
-	MateriID  int64  `json:"materi_id"`
-	Urutan    int16  `json:"urutan"`
-	Deskripsi string `json:"deskripsi"`
 }
 
 type User struct {

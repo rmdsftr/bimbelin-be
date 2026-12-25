@@ -12,14 +12,14 @@ import (
 
 var ErrMapelTidakDitemukan = errors.New("mapel tidak ditemukan")
 var ErrMapelNonaktif = errors.New("mapel sudah nonaktif")
-var ErrPengajarTidakTerdaftar = errors.New("pengajar tidak terdaftar di mapel")
-var ErrPengajarTidakDitemukan = errors.New("pengajar tidak ditemukan")
+var ErrTutorTidakTerdaftar = errors.New("tutor tidak terdaftar di mapel")
+var ErrTutorTidakDitemukan = errors.New("tutor tidak ditemukan")
 
-type PengajarTidakValid struct {
+type TutorTidakValid struct {
 	ID uuid.UUID
 }
 
-func (e *PengajarTidakValid) Error() string {
+func (e *TutorTidakValid) Error() string {
 	return fmt.Sprintf("akun %s tidak ditemukan atau nonaktif", e.ID)
 }
 
@@ -47,17 +47,17 @@ type TutorMapelFilter struct {
 	Paging   pagination.Params
 }
 
-type Pengajar struct {
+type Tutor struct {
 	ID        uuid.UUID `json:"id"`
 	NamaTutor string    `json:"nama_tutor"`
 }
 
 type MapelTutor struct {
-	ID         int64      `json:"id"`
-	NamaMapel  string     `json:"nama_mapel"`
-	IsActive   bool       `json:"is_active"`
-	TotalTutor int        `json:"total_tutor"`
-	Tutors     []Pengajar `json:"tutors"`
+	ID         int64   `json:"id"`
+	NamaMapel  string  `json:"nama_mapel"`
+	IsActive   bool    `json:"is_active"`
+	TotalTutor int     `json:"total_tutor"`
+	Tutors     []Tutor `json:"tutors"`
 }
 
 type ListPertemuanTutorParams struct {
@@ -82,21 +82,21 @@ type PertemuanTutorFilter struct {
 }
 
 type PertemuanTutor struct {
-	PertemuanID uuid.UUID           `json:"pertemuan_id"`
-	Status      string              `json:"status"`
-	Catatan     *string             `json:"catatan"`
-	MapelID     int64               `json:"mapel_id"`
-	NamaMapel   string              `json:"nama_mapel"`
-	Lokasi      string              `json:"lokasi"`
-	Tanggal     string              `json:"tanggal"`
-	JamMulai    string              `json:"jam_mulai"`
-	JamSelesai  string              `json:"jam_selesai"`
-	DurasiMenit int16               `json:"durasi_menit"`
-	Tutor       []PengajarPertemuan `json:"tutor"`
-	Siswa       []SiswaPertemuan    `json:"siswa"`
+	PertemuanID uuid.UUID        `json:"pertemuan_id"`
+	Status      string           `json:"status"`
+	Catatan     *string          `json:"catatan"`
+	MapelID     int64            `json:"mapel_id"`
+	NamaMapel   string           `json:"nama_mapel"`
+	Lokasi      string           `json:"lokasi"`
+	Tanggal     string           `json:"tanggal"`
+	JamMulai    string           `json:"jam_mulai"`
+	JamSelesai  string           `json:"jam_selesai"`
+	DurasiMenit int16            `json:"durasi_menit"`
+	Tutor       []TutorPertemuan `json:"tutor"`
+	Siswa       []SiswaPertemuan `json:"siswa"`
 }
 
-type PengajarPertemuan struct {
+type TutorPertemuan struct {
 	TutorID   uuid.UUID `json:"tutor_id"`
 	NamaTutor string    `json:"nama_tutor"`
 }
@@ -106,7 +106,7 @@ type SiswaPertemuan struct {
 	NamaSiswa string    `json:"nama_siswa"`
 }
 
-type MapelPengajar struct {
+type MapelPerTutor struct {
 	ID          int64  `json:"id"`
 	NamaMapel   string `json:"nama_mapel"`
 	TotalMateri int64  `json:"total_materi"`

@@ -7,6 +7,7 @@ import (
 
 	"bimbelin/internal/modules/akun"
 	"bimbelin/internal/modules/master"
+	"bimbelin/internal/modules/penilaian"
 	"bimbelin/internal/modules/pertemuan"
 	"bimbelin/internal/modules/siswa"
 	"bimbelin/internal/modules/tutoring"
@@ -33,6 +34,7 @@ func New(db *pgxpool.Pool, cfg config.Config) http.Handler {
 	siswaSvc := siswa.NewService(siswa.NewRepository(db, q))
 	tutoringSvc := tutoring.NewService(tutoring.NewRepository(db, q))
 	pertemuanSvc := pertemuan.NewService(pertemuan.NewRepository(db, q))
+	penilaianSvc := penilaian.NewService(penilaian.NewRepository(db, q))
 
 	g := newGuards(auth.New(tokens, userSvc))
 
@@ -45,6 +47,7 @@ func New(db *pgxpool.Pool, cfg config.Config) http.Handler {
 	siswaRoutes(mux, g, siswa.NewHandler(siswaSvc))
 	tutoringRoutes(mux, g, tutoring.NewHandler(tutoringSvc))
 	pertemuanRoutes(mux, g, pertemuan.NewHandler(pertemuanSvc))
+	penilaianRoutes(mux, g, penilaian.NewHandler(penilaianSvc))
 
 	var handler http.Handler = mux
 	handler = recovery.New(handler)

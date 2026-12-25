@@ -321,14 +321,14 @@ func (r *Repository) CreateMateri(ctx context.Context, a Aktor, m CreateMateri) 
 	if err != nil {
 		return fmt.Errorf("cek mapel: %w", err)
 	}
-	if err := cekPengajarMapel(ctx, q, a, m.MapelID); err != nil {
+	if err := cekTutorMapel(ctx, q, a, m.MapelID); err != nil {
 		return err
 	}
 	if !aktif {
 		return ErrMapelNonaktif
 	}
 
-	materiID, err := q.CreateMateri(ctx, sqlc.CreateMateriParams{
+	err = q.CreateMateri(ctx, sqlc.CreateMateriParams{
 		MapelID:   m.MapelID,
 		JenjangID: m.JenjangID,
 		Topik:     m.Topik,
@@ -345,15 +345,6 @@ func (r *Repository) CreateMateri(ctx context.Context, a Aktor, m CreateMateri) 
 	}
 	if err != nil {
 		return fmt.Errorf("tambah materi: %w", err)
-	}
-
-	if len(m.Tujuan) > 0 {
-		if err := q.CreateTujuanMateri(ctx, sqlc.CreateTujuanMateriParams{
-			MateriID:  materiID,
-			Deskripsi: m.Tujuan,
-		}); err != nil {
-			return fmt.Errorf("tambah tujuan materi: %w", err)
-		}
 	}
 
 	if err := tx.Commit(ctx); err != nil {
@@ -388,34 +379,7 @@ func (r *Repository) GetListMateri(ctx context.Context, f MateriFilter) ([]Mater
 	}
 
 	list := make([]Materi, 0, len(rows))
-	if len(rows) == 0 {
-		return list, total, nil
-	}
-
-	ids := make([]int64, 0, len(rows))
 	for _, d := range rows {
-		ids = append(ids, d.ID)
-	}
-
-	tujuanRows, err := r.q.ListTujuanByMateri(ctx, ids)
-	if err != nil {
-		return nil, 0, fmt.Errorf("ambil tujuan materi: %w", err)
-	}
-
-	tujuan := make(map[int64][]TujuanMateri, len(rows))
-	for _, t := range tujuanRows {
-		tujuan[t.MateriID] = append(tujuan[t.MateriID], TujuanMateri{
-			ID:        t.ID,
-			Urutan:    t.Urutan,
-			Deskripsi: t.Deskripsi,
-		})
-	}
-
-	for _, d := range rows {
-		t := tujuan[d.ID]
-		if t == nil {
-			t = []TujuanMateri{}
-		}
 		list = append(list, Materi{
 			ID:          d.ID,
 			MapelID:     d.MapelID,
@@ -426,10 +390,8 @@ func (r *Repository) GetListMateri(ctx context.Context, f MateriFilter) ([]Mater
 			Deskripsi:   d.Deskripsi,
 			Urutan:      d.Urutan,
 			IsActive:    d.IsActive,
-			Tujuan:      t,
 		})
 	}
-
 	return list, total, nil
 }
 
@@ -476,7 +438,7 @@ func (r *Repository) UpdateMateri(ctx context.Context, a Aktor, id int64, m Upda
 	if err != nil {
 		return fmt.Errorf("cek mapel materi: %w", err)
 	}
-	if err := cekPengajarMapel(ctx, q, a, mapel.MapelID); err != nil {
+	if err := cekTutorMapel(ctx, q, a, mapel.MapelID); err != nil {
 		return err
 	}
 	if !mapel.IsActive {
@@ -508,133 +470,8 @@ func (r *Repository) UpdateMateri(ctx context.Context, a Aktor, id int64, m Upda
 		}
 	}
 
-	if m.Tujuan.Set {
-		if err := updateTujuan(ctx, q, id, m.Tujuan.V); err != nil {
-			return err
-		}
-	}
-
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit ubah materi: %w", err)
-	}
-	return nil
-}
-
-func updateTujuan(ctx context.Context, q *sqlc.Queries, materiID int64, tujuan []UpdateTujuan) error {
-	existing, err := q.ListTujuanIDByMateri(ctx, materiID)
-	if err != nil {
-		return fmt.Errorf("ambil tujuan materi: %w", err)
-	}
-	milik := make(map[int64]struct{}, len(existing))
-	for _, e := range existing {
-		milik[e] = struct{}{}
-	}
-
-	keepIDs := make([]int64, 0, len(tujuan))
-	keepUrutan := make([]int16, 0, len(tujuan))
-	keepDeskripsi := make([]string, 0, len(tujuan))
-	newUrutan := make([]int16, 0, len(tujuan))
-	newDeskripsi := make([]string, 0, len(tujuan))
-	for i, t := range tujuan {
-		urutan := int16(i + 1)
-		if t.ID == nil {
-			newUrutan = append(newUrutan, urutan)
-			newDeskripsi = append(newDeskripsi, t.Deskripsi)
-			continue
-		}
-		if _, ok := milik[*t.ID]; !ok {
-			return ErrTujuanTidakDitemukan
-		}
-		keepIDs = append(keepIDs, *t.ID)
-		keepUrutan = append(keepUrutan, urutan)
-		keepDeskripsi = append(keepDeskripsi, t.Deskripsi)
-	}
-
-	if err := q.DeleteTujuanSelain(ctx, sqlc.DeleteTujuanSelainParams{
-		MateriID: materiID,
-		KeepIds:  keepIDs,
-	}); err != nil {
-		return fmt.Errorf("hapus tujuan materi: %w", err)
-	}
-
-	if len(keepIDs) > 0 {
-		if err := q.NegasiUrutanTujuan(ctx, materiID); err != nil {
-			return fmt.Errorf("geser urutan tujuan materi: %w", err)
-		}
-		if err := q.UpdateTujuanMateri(ctx, sqlc.UpdateTujuanMateriParams{
-			MateriID:  materiID,
-			Ids:       keepIDs,
-			Urutan:    keepUrutan,
-			Deskripsi: keepDeskripsi,
-		}); err != nil {
-			return fmt.Errorf("ubah tujuan materi: %w", err)
-		}
-	}
-
-	if len(newUrutan) > 0 {
-		if err := q.InsertTujuanMateri(ctx, sqlc.InsertTujuanMateriParams{
-			MateriID:  materiID,
-			Urutan:    newUrutan,
-			Deskripsi: newDeskripsi,
-		}); err != nil {
-			return fmt.Errorf("tambah tujuan materi: %w", err)
-		}
-	}
-	return nil
-}
-
-func (r *Repository) UpdateUrutanTujuanMateri(ctx context.Context, a Aktor, materiID int64, ids []int64) error {
-	tx, err := r.db.Begin(ctx)
-	if err != nil {
-		return fmt.Errorf("mulai transaksi urutan tujuan materi: %w", err)
-	}
-	defer tx.Rollback(ctx)
-
-	q := r.q.WithTx(tx)
-
-	mapel, err := q.GetMapelMateri(ctx, materiID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrMateriTidakDitemukan
-	}
-	if err != nil {
-		return fmt.Errorf("cek mapel materi: %w", err)
-	}
-	if err := cekPengajarMapel(ctx, q, a, mapel.MapelID); err != nil {
-		return err
-	}
-	if !mapel.IsActive {
-		return ErrMapelNonaktif
-	}
-
-	if err := q.LockMateri(ctx, materiID); err != nil {
-		return fmt.Errorf("kunci materi: %w", err)
-	}
-
-	existing, err := q.ListTujuanIDByMateri(ctx, materiID)
-	if err != nil {
-		return fmt.Errorf("ambil tujuan materi: %w", err)
-	}
-	if len(existing) != len(ids) {
-		return ErrUrutanTujuanTidakValid
-	}
-
-	if err := q.NegasiUrutanTujuan(ctx, materiID); err != nil {
-		return fmt.Errorf("geser urutan tujuan materi: %w", err)
-	}
-
-	rows, err := q.UpdateUrutanTujuanMateri(ctx, sqlc.UpdateUrutanTujuanMateriParams{
-		Ids:      ids,
-		MateriID: materiID,
-	})
-	if err != nil {
-		return fmt.Errorf("memperbarui urutan tujuan materi: %w", err)
-	}
-	if rows != int64(len(ids)) {
-		return ErrUrutanTujuanTidakValid
-	}
-
-	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("commit urutan tujuan materi: %w", err)
 	}
 	return nil
 }
@@ -655,7 +492,7 @@ func (r *Repository) DeleteMateri(ctx context.Context, a Aktor, id int64) error 
 	if err != nil {
 		return fmt.Errorf("ambil materi: %w", err)
 	}
-	if err := cekPengajarMapel(ctx, q, a, materi.MapelID); err != nil {
+	if err := cekTutorMapel(ctx, q, a, materi.MapelID); err != nil {
 		return err
 	}
 
@@ -663,6 +500,9 @@ func (r *Repository) DeleteMateri(ctx context.Context, a Aktor, id int64) error 
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23503" && pgErr.ConstraintName == "pertemuan_materi_materi_fkey" {
 		return ErrMateriDipakai
+	}
+	if errors.As(err, &pgErr) && pgErr.Code == "23503" && pgErr.ConstraintName == "komponen_penilaian_materi_id_fkey" {
+		return ErrMateriDipakaiPenilaian
 	}
 	if err != nil {
 		return fmt.Errorf("hapus materi: %w", err)
@@ -697,7 +537,7 @@ func (r *Repository) UpdateUrutanMateri(ctx context.Context, a Aktor, u UpdateUr
 	if err != nil {
 		return fmt.Errorf("cek mapel: %w", err)
 	}
-	if err := cekPengajarMapel(ctx, q, a, u.MapelID); err != nil {
+	if err := cekTutorMapel(ctx, q, a, u.MapelID); err != nil {
 		return err
 	}
 	if !aktif {
@@ -733,7 +573,7 @@ func (r *Repository) UpdateUrutanMateri(ctx context.Context, a Aktor, u UpdateUr
 	return nil
 }
 
-func cekPengajarMapel(ctx context.Context, q *sqlc.Queries, a Aktor, mapelID int64) error {
+func cekTutorMapel(ctx context.Context, q *sqlc.Queries, a Aktor, mapelID int64) error {
 	if a.IsOwner {
 		return nil
 	}
@@ -742,10 +582,10 @@ func cekPengajarMapel(ctx context.Context, q *sqlc.Queries, a Aktor, mapelID int
 		MapelID: mapelID,
 	})
 	if err != nil {
-		return fmt.Errorf("cek pengajar mapel: %w", err)
+		return fmt.Errorf("cek tutor mapel: %w", err)
 	}
 	if !mengampu {
-		return ErrBukanPengajarMapel
+		return ErrBukanTutorMapel
 	}
 	return nil
 }

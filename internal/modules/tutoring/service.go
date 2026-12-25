@@ -19,8 +19,8 @@ type repository interface {
 	GetListTutorMapel(ctx context.Context, f TutorMapelFilter) ([]MapelTutor, int64, error)
 	HapusTutorMapel(ctx context.Context, mapelID int64, userID uuid.UUID) error
 	GetListPertemuanTutor(ctx context.Context, f PertemuanTutorFilter) ([]PertemuanTutor, int64, error)
-	PengajarAda(ctx context.Context, id uuid.UUID) (bool, error)
-	GetListMapelPengajar(ctx context.Context, tutorID uuid.UUID, paging pagination.Params) ([]MapelPengajar, int64, error)
+	TutorAda(ctx context.Context, id uuid.UUID) (bool, error)
+	GetListMapelTutor(ctx context.Context, tutorID uuid.UUID, paging pagination.Params) ([]MapelPerTutor, int64, error)
 }
 
 type Service struct {
@@ -38,10 +38,10 @@ func (s *Service) TambahTutorMapel(ctx context.Context, body TambahTutorMapelReq
 		return HasilTambahTutor{}, httpx.BadRequest("Mapel wajib dipilih", nil)
 	}
 	if len(body.UserIDs) < 1 {
-		return HasilTambahTutor{}, httpx.BadRequest("Daftar pengajar tidak boleh kosong", nil)
+		return HasilTambahTutor{}, httpx.BadRequest("Daftar tutor tidak boleh kosong", nil)
 	}
 	if len(body.UserIDs) > 100 {
-		return HasilTambahTutor{}, httpx.BadRequest("Maksimal 100 pengajar sekali tambah", nil)
+		return HasilTambahTutor{}, httpx.BadRequest("Maksimal 100 tutor sekali tambah", nil)
 	}
 
 	ids := make([]uuid.UUID, 0, len(body.UserIDs))
@@ -49,10 +49,10 @@ func (s *Service) TambahTutorMapel(ctx context.Context, body TambahTutorMapelReq
 	for i, raw := range body.UserIDs {
 		id, err := uuid.Parse(strings.TrimSpace(raw))
 		if err != nil {
-			return HasilTambahTutor{}, httpx.BadRequest(fmt.Sprintf("Id pengajar ke-%d tidak valid", i+1), err)
+			return HasilTambahTutor{}, httpx.BadRequest(fmt.Sprintf("Id tutor ke-%d tidak valid", i+1), err)
 		}
 		if _, ok := seen[id]; ok {
-			return HasilTambahTutor{}, httpx.BadRequest(fmt.Sprintf("Pengajar dengan id %s dikirim lebih dari sekali", id), nil)
+			return HasilTambahTutor{}, httpx.BadRequest(fmt.Sprintf("Tutor dengan id %s dikirim lebih dari sekali", id), nil)
 		}
 		seen[id] = struct{}{}
 		ids = append(ids, id)
@@ -60,7 +60,7 @@ func (s *Service) TambahTutorMapel(ctx context.Context, body TambahTutorMapelReq
 
 	ditambahkan, err := s.repo.TambahTutorMapel(ctx, body.MapelID, ids)
 	if err != nil {
-		var tidakValid *PengajarTidakValid
+		var tidakValid *TutorTidakValid
 		switch {
 		case errors.As(err, &tidakValid):
 			return HasilTambahTutor{}, httpx.BadRequest(fmt.Sprintf("Akun dengan id %s tidak ditemukan atau nonaktif", tidakValid.ID), err)
@@ -88,8 +88,8 @@ func (s *Service) GetListTutorMapel(ctx context.Context, p ListTutorMapelParams)
 
 func (s *Service) HapusTutorMapel(ctx context.Context, mapelID int64, userID uuid.UUID) error {
 	err := s.repo.HapusTutorMapel(ctx, mapelID, userID)
-	if errors.Is(err, ErrPengajarTidakTerdaftar) {
-		return httpx.NotFound("Pengajar tidak terdaftar di mapel ini", err)
+	if errors.Is(err, ErrTutorTidakTerdaftar) {
+		return httpx.NotFound("Tutor tidak terdaftar di mapel ini", err)
 	}
 	return err
 }
@@ -105,29 +105,29 @@ func (s *Service) GetListPertemuanTutor(ctx context.Context, tutorID uuid.UUID, 
 		return nil, 0, err
 	}
 	if total == 0 {
-		ada, err := s.repo.PengajarAda(ctx, tutorID)
+		ada, err := s.repo.TutorAda(ctx, tutorID)
 		if err != nil {
 			return nil, 0, err
 		}
 		if !ada {
-			return nil, 0, httpx.NotFound("Pengajar tidak ditemukan", ErrPengajarTidakDitemukan)
+			return nil, 0, httpx.NotFound("Tutor tidak ditemukan", ErrTutorTidakDitemukan)
 		}
 	}
 	return items, total, nil
 }
 
-func (s *Service) GetListMapelPengajar(ctx context.Context, tutorID uuid.UUID, paging pagination.Params) ([]MapelPengajar, int64, error) {
-	items, total, err := s.repo.GetListMapelPengajar(ctx, tutorID, paging)
+func (s *Service) GetListMapelTutor(ctx context.Context, tutorID uuid.UUID, paging pagination.Params) ([]MapelPerTutor, int64, error) {
+	items, total, err := s.repo.GetListMapelTutor(ctx, tutorID, paging)
 	if err != nil {
 		return nil, 0, err
 	}
 	if total == 0 {
-		ada, err := s.repo.PengajarAda(ctx, tutorID)
+		ada, err := s.repo.TutorAda(ctx, tutorID)
 		if err != nil {
 			return nil, 0, err
 		}
 		if !ada {
-			return nil, 0, httpx.NotFound("Pengajar tidak ditemukan", ErrPengajarTidakDitemukan)
+			return nil, 0, httpx.NotFound("Tutor tidak ditemukan", ErrTutorTidakDitemukan)
 		}
 	}
 	return items, total, nil

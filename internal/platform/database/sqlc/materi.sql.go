@@ -47,11 +47,6 @@ WHERE mt.is_active = $1::boolean
     $5::text IS NULL
     OR mt.topik ILIKE '%' || $5::text || '%'
     OR mt.deskripsi ILIKE '%' || $5::text || '%'
-    OR EXISTS (
-      SELECT 1 FROM tujuan_materi tm
-      WHERE tm.materi_id = mt.id
-        AND tm.deskripsi ILIKE '%' || $5::text || '%'
-    )
   )
 `
 
@@ -76,7 +71,7 @@ func (q *Queries) CountMateri(ctx context.Context, arg CountMateriParams) (int64
 	return count, err
 }
 
-const createMateri = `-- name: CreateMateri :one
+const createMateri = `-- name: CreateMateri :exec
 INSERT INTO materi (mapel_id, jenjang_id, topik, deskripsi, urutan)
 VALUES (
     $1::bigint,
@@ -85,7 +80,6 @@ VALUES (
     $4,
     (SELECT COALESCE(MAX(m.urutan), 0) + 1 FROM materi m WHERE m.mapel_id = $1::bigint AND m.jenjang_id = $2::bigint)
 )
-RETURNING id
 `
 
 type CreateMateriParams struct {
@@ -95,31 +89,13 @@ type CreateMateriParams struct {
 	Deskripsi *string `json:"deskripsi"`
 }
 
-func (q *Queries) CreateMateri(ctx context.Context, arg CreateMateriParams) (int64, error) {
-	row := q.db.QueryRow(ctx, createMateri,
+func (q *Queries) CreateMateri(ctx context.Context, arg CreateMateriParams) error {
+	_, err := q.db.Exec(ctx, createMateri,
 		arg.MapelID,
 		arg.JenjangID,
 		arg.Topik,
 		arg.Deskripsi,
 	)
-	var id int64
-	err := row.Scan(&id)
-	return id, err
-}
-
-const createTujuanMateri = `-- name: CreateTujuanMateri :exec
-INSERT INTO tujuan_materi (materi_id, urutan, deskripsi)
-SELECT $1::bigint, u.ord::smallint, u.deskripsi
-FROM unnest($2::text[]) WITH ORDINALITY AS u(deskripsi, ord)
-`
-
-type CreateTujuanMateriParams struct {
-	MateriID  int64    `json:"materi_id"`
-	Deskripsi []string `json:"deskripsi"`
-}
-
-func (q *Queries) CreateTujuanMateri(ctx context.Context, arg CreateTujuanMateriParams) error {
-	_, err := q.db.Exec(ctx, createTujuanMateri, arg.MateriID, arg.Deskripsi)
 	return err
 }
 
@@ -129,21 +105,6 @@ DELETE FROM materi WHERE id = $1
 
 func (q *Queries) DeleteMateri(ctx context.Context, id int64) error {
 	_, err := q.db.Exec(ctx, deleteMateri, id)
-	return err
-}
-
-const deleteTujuanSelain = `-- name: DeleteTujuanSelain :exec
-DELETE FROM tujuan_materi
-WHERE materi_id = $1::bigint AND NOT (id = ANY($2::bigint[]))
-`
-
-type DeleteTujuanSelainParams struct {
-	MateriID int64   `json:"materi_id"`
-	KeepIds  []int64 `json:"keep_ids"`
-}
-
-func (q *Queries) DeleteTujuanSelain(ctx context.Context, arg DeleteTujuanSelainParams) error {
-	_, err := q.db.Exec(ctx, deleteTujuanSelain, arg.MateriID, arg.KeepIds)
 	return err
 }
 
@@ -187,26 +148,6 @@ func (q *Queries) GetMateriUntukHapus(ctx context.Context, id int64) (GetMateriU
 	return i, err
 }
 
-const insertTujuanMateri = `-- name: InsertTujuanMateri :exec
-INSERT INTO tujuan_materi (materi_id, urutan, deskripsi)
-SELECT $1::bigint, u.urutan, u.deskripsi
-FROM (
-    SELECT unnest($2::smallint[]) AS urutan,
-           unnest($3::text[]) AS deskripsi
-) AS u
-`
-
-type InsertTujuanMateriParams struct {
-	MateriID  int64    `json:"materi_id"`
-	Urutan    []int16  `json:"urutan"`
-	Deskripsi []string `json:"deskripsi"`
-}
-
-func (q *Queries) InsertTujuanMateri(ctx context.Context, arg InsertTujuanMateriParams) error {
-	_, err := q.db.Exec(ctx, insertTujuanMateri, arg.MateriID, arg.Urutan, arg.Deskripsi)
-	return err
-}
-
 const listMateri = `-- name: ListMateri :many
 SELECT mt.id, mt.mapel_id, mp.nama_mapel, mt.jenjang_id, j.nama_jenjang,
        mt.topik, mt.deskripsi, mt.urutan, mt.is_active
@@ -224,11 +165,6 @@ WHERE mt.is_active = $1::boolean
     $5::text IS NULL
     OR mt.topik ILIKE '%' || $5::text || '%'
     OR mt.deskripsi ILIKE '%' || $5::text || '%'
-    OR EXISTS (
-      SELECT 1 FROM tujuan_materi tm
-      WHERE tm.materi_id = mt.id
-        AND tm.deskripsi ILIKE '%' || $5::text || '%'
-    )
   )
 ORDER BY LOWER(mp.nama_mapel), j.urutan, mt.urutan, mt.id
 LIMIT $7 OFFSET $6
@@ -325,61 +261,6 @@ func (q *Queries) ListMateriIDByMapelJenjang(ctx context.Context, arg ListMateri
 	return items, nil
 }
 
-const listTujuanByMateri = `-- name: ListTujuanByMateri :many
-SELECT id, materi_id, urutan, deskripsi FROM tujuan_materi
-WHERE materi_id = ANY($1::bigint[])
-ORDER BY materi_id, urutan
-`
-
-func (q *Queries) ListTujuanByMateri(ctx context.Context, materiIds []int64) ([]TujuanMateri, error) {
-	rows, err := q.db.Query(ctx, listTujuanByMateri, materiIds)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []TujuanMateri{}
-	for rows.Next() {
-		var i TujuanMateri
-		if err := rows.Scan(
-			&i.ID,
-			&i.MateriID,
-			&i.Urutan,
-			&i.Deskripsi,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listTujuanIDByMateri = `-- name: ListTujuanIDByMateri :many
-SELECT id FROM tujuan_materi WHERE materi_id = $1
-`
-
-func (q *Queries) ListTujuanIDByMateri(ctx context.Context, materiID int64) ([]int64, error) {
-	rows, err := q.db.Query(ctx, listTujuanIDByMateri, materiID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []int64{}
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const lockMateri = `-- name: LockMateri :exec
 SELECT id FROM materi WHERE id = $1 FOR UPDATE
 `
@@ -403,15 +284,6 @@ func (q *Queries) MengampuMapel(ctx context.Context, arg MengampuMapelParams) (b
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
-}
-
-const negasiUrutanTujuan = `-- name: NegasiUrutanTujuan :exec
-UPDATE tujuan_materi SET urutan = -urutan WHERE materi_id = $1
-`
-
-func (q *Queries) NegasiUrutanTujuan(ctx context.Context, materiID int64) error {
-	_, err := q.db.Exec(ctx, negasiUrutanTujuan, materiID)
-	return err
 }
 
 const nonaktifkanMateriByMapel = `-- name: NonaktifkanMateriByMapel :exec
@@ -470,34 +342,6 @@ func (q *Queries) UpdateMateri(ctx context.Context, arg UpdateMateriParams) erro
 	return err
 }
 
-const updateTujuanMateri = `-- name: UpdateTujuanMateri :exec
-UPDATE tujuan_materi t
-SET urutan = u.urutan, deskripsi = u.deskripsi
-FROM (
-    SELECT unnest($2::bigint[]) AS id,
-           unnest($3::smallint[]) AS urutan,
-           unnest($4::text[]) AS deskripsi
-) AS u
-WHERE t.id = u.id AND t.materi_id = $1::bigint
-`
-
-type UpdateTujuanMateriParams struct {
-	MateriID  int64    `json:"materi_id"`
-	Ids       []int64  `json:"ids"`
-	Urutan    []int16  `json:"urutan"`
-	Deskripsi []string `json:"deskripsi"`
-}
-
-func (q *Queries) UpdateTujuanMateri(ctx context.Context, arg UpdateTujuanMateriParams) error {
-	_, err := q.db.Exec(ctx, updateTujuanMateri,
-		arg.MateriID,
-		arg.Ids,
-		arg.Urutan,
-		arg.Deskripsi,
-	)
-	return err
-}
-
 const updateUrutanMateri = `-- name: UpdateUrutanMateri :execrows
 UPDATE materi m
 SET urutan = u.ord::smallint
@@ -513,26 +357,6 @@ type UpdateUrutanMateriParams struct {
 
 func (q *Queries) UpdateUrutanMateri(ctx context.Context, arg UpdateUrutanMateriParams) (int64, error) {
 	result, err := q.db.Exec(ctx, updateUrutanMateri, arg.MapelID, arg.JenjangID, arg.Ids)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const updateUrutanTujuanMateri = `-- name: UpdateUrutanTujuanMateri :execrows
-UPDATE tujuan_materi t
-SET urutan = u.ord::smallint
-FROM unnest($2::bigint[]) WITH ORDINALITY AS u(id, ord)
-WHERE t.id = u.id AND t.materi_id = $1::bigint
-`
-
-type UpdateUrutanTujuanMateriParams struct {
-	MateriID int64   `json:"materi_id"`
-	Ids      []int64 `json:"ids"`
-}
-
-func (q *Queries) UpdateUrutanTujuanMateri(ctx context.Context, arg UpdateUrutanTujuanMateriParams) (int64, error) {
-	result, err := q.db.Exec(ctx, updateUrutanTujuanMateri, arg.MateriID, arg.Ids)
 	if err != nil {
 		return 0, err
 	}

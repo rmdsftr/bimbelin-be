@@ -30,7 +30,7 @@ func NewRepository(db *pgxpool.Pool, q *sqlc.Queries) *Repository {
 func (r *Repository) TambahTutorMapel(ctx context.Context, mapelID int64, ids []uuid.UUID) (int64, error) {
 	tx, err := r.db.Begin(ctx)
 	if err != nil {
-		return 0, fmt.Errorf("mulai transaksi tambah pengajar mapel: %w", err)
+		return 0, fmt.Errorf("mulai transaksi tambah tutor mapel: %w", err)
 	}
 	defer tx.Rollback(ctx)
 
@@ -47,9 +47,9 @@ func (r *Repository) TambahTutorMapel(ctx context.Context, mapelID int64, ids []
 		return 0, ErrMapelNonaktif
 	}
 
-	valid, err := q.ListPengajarAktifByIDs(ctx, ids)
+	valid, err := q.ListTutorAktifByIDs(ctx, ids)
 	if err != nil {
-		return 0, fmt.Errorf("cek akun pengajar: %w", err)
+		return 0, fmt.Errorf("cek akun tutor: %w", err)
 	}
 	ada := make(map[uuid.UUID]struct{}, len(valid))
 	for _, id := range valid {
@@ -57,7 +57,7 @@ func (r *Repository) TambahTutorMapel(ctx context.Context, mapelID int64, ids []
 	}
 	for _, id := range ids {
 		if _, ok := ada[id]; !ok {
-			return 0, &PengajarTidakValid{ID: id}
+			return 0, &TutorTidakValid{ID: id}
 		}
 	}
 
@@ -66,11 +66,11 @@ func (r *Repository) TambahTutorMapel(ctx context.Context, mapelID int64, ids []
 		MapelID: mapelID,
 	})
 	if err != nil {
-		return 0, fmt.Errorf("tambah pengajar mapel: %w", err)
+		return 0, fmt.Errorf("tambah tutor mapel: %w", err)
 	}
 
 	if err := tx.Commit(ctx); err != nil {
-		return 0, fmt.Errorf("commit tambah pengajar mapel: %w", err)
+		return 0, fmt.Errorf("commit tambah tutor mapel: %w", err)
 	}
 	return ditambahkan, nil
 }
@@ -106,22 +106,22 @@ func (r *Repository) GetListTutorMapel(ctx context.Context, f TutorMapelFilter) 
 		ids = append(ids, row.ID)
 	}
 
-	pengajarRows, err := r.q.ListPengajarByMapel(ctx, ids)
+	tutorRows, err := r.q.ListTutorByMapel(ctx, ids)
 	if err != nil {
-		return nil, 0, fmt.Errorf("ambil pengajar mapel: %w", err)
+		return nil, 0, fmt.Errorf("ambil tutor mapel: %w", err)
 	}
-	pengajar := make(map[int64][]Pengajar, len(rows))
-	for _, p := range pengajarRows {
-		pengajar[p.MapelID] = append(pengajar[p.MapelID], Pengajar{
+	tutorMapel := make(map[int64][]Tutor, len(rows))
+	for _, p := range tutorRows {
+		tutorMapel[p.MapelID] = append(tutorMapel[p.MapelID], Tutor{
 			ID:        p.ID,
 			NamaTutor: p.Nama,
 		})
 	}
 
 	for _, row := range rows {
-		tutors := pengajar[row.ID]
+		tutors := tutorMapel[row.ID]
 		if tutors == nil {
-			tutors = []Pengajar{}
+			tutors = []Tutor{}
 		}
 		list = append(list, MapelTutor{
 			ID:         row.ID,
@@ -140,10 +140,10 @@ func (r *Repository) HapusTutorMapel(ctx context.Context, mapelID int64, userID 
 		UserID:  userID,
 	})
 	if err != nil {
-		return fmt.Errorf("hapus pengajar mapel: %w", err)
+		return fmt.Errorf("hapus tutor mapel: %w", err)
 	}
 	if rows == 0 {
-		return ErrPengajarTidakTerdaftar
+		return ErrTutorTidakTerdaftar
 	}
 	return nil
 }
@@ -164,7 +164,7 @@ func (r *Repository) GetListPertemuanTutor(ctx context.Context, f PertemuanTutor
 		Off:           f.Paging.Offset(),
 	})
 	if err != nil {
-		return nil, 0, fmt.Errorf("ambil daftar pertemuan pengajar: %w", err)
+		return nil, 0, fmt.Errorf("ambil daftar pertemuan tutor: %w", err)
 	}
 
 	total, err := r.q.CountPertemuanTutor(ctx, sqlc.CountPertemuanTutorParams{
@@ -176,7 +176,7 @@ func (r *Repository) GetListPertemuanTutor(ctx context.Context, f PertemuanTutor
 		Search:        f.Search,
 	})
 	if err != nil {
-		return nil, 0, fmt.Errorf("hitung pertemuan pengajar: %w", err)
+		return nil, 0, fmt.Errorf("hitung pertemuan tutor: %w", err)
 	}
 
 	list := make([]PertemuanTutor, 0, len(rows))
@@ -191,11 +191,11 @@ func (r *Repository) GetListPertemuanTutor(ctx context.Context, f PertemuanTutor
 
 	tutorRows, err := r.q.ListTutorByPertemuan(ctx, ids)
 	if err != nil {
-		return nil, 0, fmt.Errorf("ambil pengajar pertemuan: %w", err)
+		return nil, 0, fmt.Errorf("ambil tutor pertemuan: %w", err)
 	}
-	tutor := make(map[uuid.UUID][]PengajarPertemuan, len(rows))
+	tutor := make(map[uuid.UUID][]TutorPertemuan, len(rows))
 	for _, row := range tutorRows {
-		tutor[row.PertemuanID] = append(tutor[row.PertemuanID], PengajarPertemuan{TutorID: row.ID, NamaTutor: row.Nama})
+		tutor[row.PertemuanID] = append(tutor[row.PertemuanID], TutorPertemuan{TutorID: row.ID, NamaTutor: row.Nama})
 	}
 
 	siswaRows, err := r.q.ListSiswaByPertemuan(ctx, ids)
@@ -215,7 +215,7 @@ func (r *Repository) GetListPertemuanTutor(ctx context.Context, f PertemuanTutor
 		}
 		t := tutor[row.ID]
 		if t == nil {
-			t = []PengajarPertemuan{}
+			t = []TutorPertemuan{}
 		}
 		sw := siswa[row.ID]
 		if sw == nil {
@@ -239,32 +239,32 @@ func (r *Repository) GetListPertemuanTutor(ctx context.Context, f PertemuanTutor
 	return list, total, nil
 }
 
-func (r *Repository) PengajarAda(ctx context.Context, id uuid.UUID) (bool, error) {
-	ada, err := r.q.PengajarAda(ctx, id)
+func (r *Repository) TutorAda(ctx context.Context, id uuid.UUID) (bool, error) {
+	ada, err := r.q.TutorAda(ctx, id)
 	if err != nil {
-		return false, fmt.Errorf("cek pengajar: %w", err)
+		return false, fmt.Errorf("cek tutor: %w", err)
 	}
 	return ada, nil
 }
 
-func (r *Repository) GetListMapelPengajar(ctx context.Context, tutorID uuid.UUID, paging pagination.Params) ([]MapelPengajar, int64, error) {
+func (r *Repository) GetListMapelTutor(ctx context.Context, tutorID uuid.UUID, paging pagination.Params) ([]MapelPerTutor, int64, error) {
 	rows, err := r.q.ListMapelByTutor(ctx, sqlc.ListMapelByTutorParams{
 		TutorID: tutorID,
 		Lim:     paging.Limit(),
 		Off:     paging.Offset(),
 	})
 	if err != nil {
-		return nil, 0, fmt.Errorf("ambil daftar mapel pengajar: %w", err)
+		return nil, 0, fmt.Errorf("ambil daftar mapel tutor: %w", err)
 	}
 
 	total, err := r.q.CountMapelByTutor(ctx, tutorID)
 	if err != nil {
-		return nil, 0, fmt.Errorf("hitung mapel pengajar: %w", err)
+		return nil, 0, fmt.Errorf("hitung mapel tutor: %w", err)
 	}
 
-	list := make([]MapelPengajar, 0, len(rows))
+	list := make([]MapelPerTutor, 0, len(rows))
 	for _, row := range rows {
-		list = append(list, MapelPengajar{
+		list = append(list, MapelPerTutor{
 			ID:          row.ID,
 			NamaMapel:   row.NamaMapel,
 			TotalMateri: row.TotalMateri,

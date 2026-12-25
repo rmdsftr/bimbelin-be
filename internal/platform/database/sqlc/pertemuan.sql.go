@@ -289,7 +289,14 @@ func (q *Queries) GetPertemuan(ctx context.Context, id uuid.UUID) (GetPertemuanR
 const getPertemuanSiswaUntukHapus = `-- name: GetPertemuanSiswaUntukHapus :one
 SELECT ps.id, s.nama_siswa,
        EXISTS (SELECT 1 FROM tagihan_item ti WHERE ti.pertemuan_siswa_id = ps.id) AS sudah_ditagih,
-       EXISTS (SELECT 1 FROM penilaian pn WHERE pn.pertemuan_siswa_id = ps.id) AS sudah_dinilai,
+       EXISTS (
+           SELECT 1 FROM penilaian pn
+           WHERE pn.pertemuan_siswa_id = ps.id
+             AND (pn.status = 'final' OR pn.catatan_tutor IS NOT NULL OR EXISTS (
+                 SELECT 1 FROM komponen_penilaian kp
+                 WHERE kp.penilaian_id = pn.id AND (kp.nilai IS NOT NULL OR kp.capaian_siswa IS NOT NULL)
+             ))
+       ) AS sudah_dinilai,
        (SELECT COUNT(*) FROM pertemuan_siswa x WHERE x.pertemuan_id = ps.pertemuan_id) AS jumlah_siswa
 FROM pertemuan_siswa ps
 JOIN siswa s ON s.id = ps.siswa_id
@@ -326,7 +333,14 @@ func (q *Queries) GetPertemuanSiswaUntukHapus(ctx context.Context, arg GetPertem
 const getPertemuanSiswaUntukUbah = `-- name: GetPertemuanSiswaUntukUbah :one
 SELECT ps.id, s.nama_siswa, ps.tarif, ps.is_hadir,
        EXISTS (SELECT 1 FROM tagihan_item ti WHERE ti.pertemuan_siswa_id = ps.id) AS sudah_ditagih,
-       EXISTS (SELECT 1 FROM penilaian pn WHERE pn.pertemuan_siswa_id = ps.id) AS sudah_dinilai
+       EXISTS (
+           SELECT 1 FROM penilaian pn
+           WHERE pn.pertemuan_siswa_id = ps.id
+             AND (pn.status = 'final' OR pn.catatan_tutor IS NOT NULL OR EXISTS (
+                 SELECT 1 FROM komponen_penilaian kp
+                 WHERE kp.penilaian_id = pn.id AND (kp.nilai IS NOT NULL OR kp.capaian_siswa IS NOT NULL)
+             ))
+       ) AS sudah_dinilai
 FROM pertemuan_siswa ps
 JOIN siswa s ON s.id = ps.siswa_id
 WHERE ps.pertemuan_id = $1::uuid AND ps.siswa_id = $2::uuid
@@ -368,6 +382,10 @@ SELECT pt.id, u.nama,
            SELECT 1 FROM penilaian pn
            JOIN pertemuan_siswa ps ON ps.id = pn.pertemuan_siswa_id
            WHERE ps.pertemuan_id = pt.pertemuan_id AND pn.tutor_id = pt.tutor_id
+             AND (pn.status = 'final' OR pn.catatan_tutor IS NOT NULL OR EXISTS (
+                 SELECT 1 FROM komponen_penilaian kp
+                 WHERE kp.penilaian_id = pn.id AND (kp.nilai IS NOT NULL OR kp.capaian_siswa IS NOT NULL)
+             ))
        ) AS sudah_menilai,
        (SELECT COUNT(*) FROM pertemuan_tutor x WHERE x.pertemuan_id = pt.pertemuan_id) AS jumlah_tutor
 FROM pertemuan_tutor pt
@@ -443,12 +461,78 @@ func (q *Queries) GetPertemuanTutorUntukUbah(ctx context.Context, arg GetPertemu
 	return i, err
 }
 
+const getProgresPertemuan = `-- name: GetProgresPertemuan :one
+SELECT p.absensi_at,
+       EXISTS (SELECT 1 FROM pertemuan_materi pm WHERE pm.pertemuan_id = p.id) AS ada_materi,
+       (SELECT COUNT(*)
+        FROM pertemuan_siswa ps
+        JOIN pertemuan_tutor pt ON pt.pertemuan_id = ps.pertemuan_id
+        WHERE ps.pertemuan_id = p.id AND ps.is_hadir) AS total_penilaian,
+       (SELECT COUNT(*)
+        FROM penilaian pn
+        JOIN pertemuan_siswa ps ON ps.id = pn.pertemuan_siswa_id
+        JOIN pertemuan_tutor pt ON pt.pertemuan_id = ps.pertemuan_id AND pt.tutor_id = pn.tutor_id
+        WHERE ps.pertemuan_id = p.id AND ps.is_hadir
+          AND EXISTS (SELECT 1 FROM komponen_penilaian kp WHERE kp.penilaian_id = pn.id)) AS sudah_komponen,
+       (SELECT COUNT(*)
+        FROM penilaian pn
+        JOIN pertemuan_siswa ps ON ps.id = pn.pertemuan_siswa_id
+        JOIN pertemuan_tutor pt ON pt.pertemuan_id = ps.pertemuan_id AND pt.tutor_id = pn.tutor_id
+        WHERE ps.pertemuan_id = p.id AND ps.is_hadir
+          AND EXISTS (SELECT 1 FROM komponen_penilaian kp WHERE kp.penilaian_id = pn.id)
+          AND NOT EXISTS (SELECT 1 FROM komponen_penilaian kp WHERE kp.penilaian_id = pn.id AND kp.nilai IS NULL)) AS sudah_dinilai,
+       (SELECT COUNT(*) FROM dokumentasi_pertemuan d WHERE d.pertemuan_id = p.id) AS jumlah_dokumentasi
+FROM pertemuan p
+WHERE p.id = $1
+`
+
+type GetProgresPertemuanRow struct {
+	AbsensiAt         pgtype.Timestamptz `json:"absensi_at"`
+	AdaMateri         bool               `json:"ada_materi"`
+	TotalPenilaian    int64              `json:"total_penilaian"`
+	SudahKomponen     int64              `json:"sudah_komponen"`
+	SudahDinilai      int64              `json:"sudah_dinilai"`
+	JumlahDokumentasi int64              `json:"jumlah_dokumentasi"`
+}
+
+func (q *Queries) GetProgresPertemuan(ctx context.Context, id uuid.UUID) (GetProgresPertemuanRow, error) {
+	row := q.db.QueryRow(ctx, getProgresPertemuan, id)
+	var i GetProgresPertemuanRow
+	err := row.Scan(
+		&i.AbsensiAt,
+		&i.AdaMateri,
+		&i.TotalPenilaian,
+		&i.SudahKomponen,
+		&i.SudahDinilai,
+		&i.JumlahDokumentasi,
+	)
+	return i, err
+}
+
 const hapusMateriPertemuan = `-- name: HapusMateriPertemuan :exec
 DELETE FROM pertemuan_materi WHERE pertemuan_id = $1
 `
 
 func (q *Queries) HapusMateriPertemuan(ctx context.Context, pertemuanID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, hapusMateriPertemuan, pertemuanID)
+	return err
+}
+
+const hapusPenilaianTutorPertemuan = `-- name: HapusPenilaianTutorPertemuan :exec
+DELETE FROM penilaian pn
+USING pertemuan_siswa ps
+WHERE ps.id = pn.pertemuan_siswa_id
+  AND ps.pertemuan_id = $1::uuid
+  AND pn.tutor_id = $2::uuid
+`
+
+type HapusPenilaianTutorPertemuanParams struct {
+	PertemuanID uuid.UUID `json:"pertemuan_id"`
+	TutorID     uuid.UUID `json:"tutor_id"`
+}
+
+func (q *Queries) HapusPenilaianTutorPertemuan(ctx context.Context, arg HapusPenilaianTutorPertemuanParams) error {
+	_, err := q.db.Exec(ctx, hapusPenilaianTutorPertemuan, arg.PertemuanID, arg.TutorID)
 	return err
 }
 
@@ -765,46 +849,6 @@ func (q *Queries) ListSiswaIDPertemuan(ctx context.Context, pertemuanID uuid.UUI
 	return items, nil
 }
 
-const listTujuanDetailPertemuan = `-- name: ListTujuanDetailPertemuan :many
-SELECT tm.materi_id, tm.id, tm.deskripsi, tm.urutan
-FROM tujuan_materi tm
-JOIN pertemuan_materi pm ON pm.materi_id = tm.materi_id
-WHERE pm.pertemuan_id = $1
-ORDER BY tm.materi_id, tm.urutan
-`
-
-type ListTujuanDetailPertemuanRow struct {
-	MateriID  int64  `json:"materi_id"`
-	ID        int64  `json:"id"`
-	Deskripsi string `json:"deskripsi"`
-	Urutan    int16  `json:"urutan"`
-}
-
-func (q *Queries) ListTujuanDetailPertemuan(ctx context.Context, pertemuanID uuid.UUID) ([]ListTujuanDetailPertemuanRow, error) {
-	rows, err := q.db.Query(ctx, listTujuanDetailPertemuan, pertemuanID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListTujuanDetailPertemuanRow{}
-	for rows.Next() {
-		var i ListTujuanDetailPertemuanRow
-		if err := rows.Scan(
-			&i.MateriID,
-			&i.ID,
-			&i.Deskripsi,
-			&i.Urutan,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listTutorByPertemuan = `-- name: ListTutorByPertemuan :many
 SELECT pt.pertemuan_id, u.id, u.nama
 FROM pertemuan_tutor pt
@@ -1041,6 +1085,39 @@ func (q *Queries) LockTutorPertemuan(ctx context.Context, arg LockTutorPertemuan
 		return nil, err
 	}
 	return items, nil
+}
+
+const materiDipakaiPenilaianPertemuan = `-- name: MateriDipakaiPenilaianPertemuan :one
+SELECT mt.topik
+FROM komponen_penilaian kp
+JOIN penilaian pn ON pn.id = kp.penilaian_id
+JOIN pertemuan_siswa ps ON ps.id = pn.pertemuan_siswa_id
+JOIN materi mt ON mt.id = kp.materi_id
+WHERE ps.pertemuan_id = $1::uuid
+  AND NOT (kp.materi_id = ANY($2::bigint[]))
+ORDER BY LOWER(mt.topik)
+LIMIT 1
+`
+
+type MateriDipakaiPenilaianPertemuanParams struct {
+	PertemuanID uuid.UUID `json:"pertemuan_id"`
+	MateriIds   []int64   `json:"materi_ids"`
+}
+
+func (q *Queries) MateriDipakaiPenilaianPertemuan(ctx context.Context, arg MateriDipakaiPenilaianPertemuanParams) (string, error) {
+	row := q.db.QueryRow(ctx, materiDipakaiPenilaianPertemuan, arg.PertemuanID, arg.MateriIds)
+	var topik string
+	err := row.Scan(&topik)
+	return topik, err
+}
+
+const resetAbsensiPertemuan = `-- name: ResetAbsensiPertemuan :exec
+UPDATE pertemuan SET absensi_at = NULL WHERE id = $1
+`
+
+func (q *Queries) ResetAbsensiPertemuan(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, resetAbsensiPertemuan, id)
+	return err
 }
 
 const tambahMateriPertemuan = `-- name: TambahMateriPertemuan :exec

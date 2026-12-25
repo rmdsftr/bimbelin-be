@@ -15,7 +15,7 @@ type service interface {
 	GetListTutorMapel(ctx context.Context, p ListTutorMapelParams) ([]MapelTutor, int64, error)
 	HapusTutorMapel(ctx context.Context, mapelID int64, userID uuid.UUID) error
 	GetListPertemuanTutor(ctx context.Context, tutorID uuid.UUID, p ListPertemuanTutorParams) ([]PertemuanTutor, int64, error)
-	GetListMapelPengajar(ctx context.Context, tutorID uuid.UUID, paging pagination.Params) ([]MapelPengajar, int64, error)
+	GetListMapelTutor(ctx context.Context, tutorID uuid.UUID, paging pagination.Params) ([]MapelPerTutor, int64, error)
 }
 
 type Handler struct {
@@ -41,7 +41,7 @@ func (h *Handler) TambahTutorMapel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httpx.WriteResponse(w, http.StatusOK, "Pengajar berhasil ditambahkan ke mapel", hasil)
+	httpx.WriteResponse(w, http.StatusOK, "Tutor berhasil ditambahkan ke mapel", hasil)
 }
 
 func (h *Handler) ListTutorMapel(w http.ResponseWriter, r *http.Request) {
@@ -63,10 +63,10 @@ func (h *Handler) ListTutorMapel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httpx.WriteResponse(w, http.StatusOK, "List pengajar mapel berhasil diambil", pagination.NewPage(items, total, paging))
+	httpx.WriteResponse(w, http.StatusOK, "List tutor mapel berhasil diambil", pagination.NewPage(items, total, paging))
 }
 
-func (h *Handler) ListMapelPengajar(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) ListMapelTutor(w http.ResponseWriter, r *http.Request) {
 	tutorID, err := uuid.Parse(r.PathValue("tutor_id"))
 	if err != nil {
 		httpx.WriteError(w, r, httpx.BadRequest("Path tutor_id tidak valid", err))
@@ -79,13 +79,13 @@ func (h *Handler) ListMapelPengajar(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	items, total, err := h.svc.GetListMapelPengajar(r.Context(), tutorID, paging)
+	items, total, err := h.svc.GetListMapelTutor(r.Context(), tutorID, paging)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
 
-	httpx.WriteResponse(w, http.StatusOK, "List mapel pengajar berhasil diambil", pagination.NewPage(items, total, paging))
+	httpx.WriteResponse(w, http.StatusOK, "List mapel tutor berhasil diambil", pagination.NewPage(items, total, paging))
 }
 
 func (h *Handler) HapusTutorMapel(w http.ResponseWriter, r *http.Request) {
@@ -106,7 +106,7 @@ func (h *Handler) HapusTutorMapel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httpx.WriteResponse(w, http.StatusOK, "Pengajar berhasil dihapus dari mapel", nil)
+	httpx.WriteResponse(w, http.StatusOK, "Tutor berhasil dihapus dari mapel", nil)
 }
 
 func (h *Handler) ListPertemuanTutor(w http.ResponseWriter, r *http.Request) {
@@ -137,5 +137,5 @@ func (h *Handler) ListPertemuanTutor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httpx.WriteResponse(w, http.StatusOK, "List pertemuan pengajar berhasil diambil", pagination.NewPage(items, total, paging))
+	httpx.WriteResponse(w, http.StatusOK, "List pertemuan tutor berhasil diambil", pagination.NewPage(items, total, paging))
 }

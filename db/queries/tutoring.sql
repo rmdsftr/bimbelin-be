@@ -1,4 +1,4 @@
--- name: ListPengajarAktifByIDs :many
+-- name: ListTutorAktifByIDs :many
 SELECT id FROM users WHERE id = ANY(@ids::uuid[]) AND is_active FOR SHARE;
 
 -- name: TambahTutorMapel :execrows
@@ -38,7 +38,7 @@ WHERE (sqlc.narg(is_active)::boolean IS NULL OR m.is_active = sqlc.narg(is_activ
     )
   );
 
--- name: ListPengajarByMapel :many
+-- name: ListTutorByMapel :many
 SELECT tm.mapel_id, u.id, u.nama
 FROM mapel_tutor tm
 JOIN users u ON u.id = tm.user_id
@@ -97,7 +97,7 @@ WHERE (sqlc.narg(tanggal_dari)::date IS NULL OR p.tanggal >= sqlc.narg(tanggal_d
         WHERE pt.pertemuan_id = p.id AND u.nama ILIKE '%' || sqlc.narg(search)::text || '%'
     ));
 
--- name: PengajarAda :one
+-- name: TutorAda :one
 SELECT EXISTS (SELECT 1 FROM users WHERE id = $1);
 
 -- name: ListMapelByTutor :many

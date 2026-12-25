@@ -17,12 +17,12 @@ var ErrMapelNonaktif = errors.New("mapel nonaktif")
 var ErrPertemuanTidakDitemukan = errors.New("pertemuan tidak ditemukan")
 var ErrPertemuanBatal = errors.New("pertemuan batal")
 var ErrSiswaMelebihiBatas = errors.New("jumlah siswa melebihi batas")
-var ErrPengajarMelebihiBatas = errors.New("jumlah pengajar melebihi batas")
+var ErrTutorMelebihiBatas = errors.New("jumlah tutor melebihi batas")
 var ErrSiswaTidakTerdaftar = errors.New("siswa tidak terdaftar di pertemuan")
 var ErrSiswaTerakhir = errors.New("siswa terakhir di pertemuan")
-var ErrTutorTidakTerdaftar = errors.New("pengajar tidak terdaftar di pertemuan")
-var ErrPengajarTerakhir = errors.New("pengajar terakhir di pertemuan")
-var ErrBukanPengajarPertemuan = errors.New("bukan pengajar pertemuan")
+var ErrTutorTidakTerdaftar = errors.New("tutor tidak terdaftar di pertemuan")
+var ErrTutorTerakhir = errors.New("tutor terakhir di pertemuan")
+var ErrBukanTutorPertemuan = errors.New("bukan tutor pertemuan")
 
 type SiswaSudahDitagih struct {
 	Nama string
@@ -63,15 +63,15 @@ type HonorTutorSudahDiproses struct {
 }
 
 func (e *HonorTutorSudahDiproses) Error() string {
-	return fmt.Sprintf("honor pengajar %s sudah diproses", e.Nama)
+	return fmt.Sprintf("honor tutor %s sudah diproses", e.Nama)
 }
 
-type PengajarSudahMenilai struct {
+type TutorSudahMenilai struct {
 	Nama string
 }
 
-func (e *PengajarSudahMenilai) Error() string {
-	return fmt.Sprintf("pengajar %s sudah memberi penilaian", e.Nama)
+func (e *TutorSudahMenilai) Error() string {
+	return fmt.Sprintf("tutor %s sudah memberi penilaian", e.Nama)
 }
 
 type TotalHonorMinus struct {
@@ -79,7 +79,7 @@ type TotalHonorMinus struct {
 }
 
 func (e *TotalHonorMinus) Error() string {
-	return fmt.Sprintf("total honor pengajar %s minus", e.Nama)
+	return fmt.Sprintf("total honor tutor %s minus", e.Nama)
 }
 
 type BiayaSaatTidakHadir struct {
@@ -95,7 +95,7 @@ type TutorSudahAda struct {
 }
 
 func (e *TutorSudahAda) Error() string {
-	return fmt.Sprintf("pengajar %s sudah ada di pertemuan", e.Nama)
+	return fmt.Sprintf("tutor %s sudah ada di pertemuan", e.Nama)
 }
 
 type SiswaSudahAda struct {
@@ -122,12 +122,20 @@ func (e *MateriNonaktif) Error() string {
 	return fmt.Sprintf("materi %s nonaktif", e.Topik)
 }
 
-type PengajarTidakValid struct {
+type MateriDipakaiPenilaian struct {
+	Topik string
+}
+
+func (e *MateriDipakaiPenilaian) Error() string {
+	return fmt.Sprintf("materi %s dipakai penilaian", e.Topik)
+}
+
+type TutorTidakValid struct {
 	ID uuid.UUID
 }
 
-func (e *PengajarTidakValid) Error() string {
-	return fmt.Sprintf("pengajar %s tidak terdaftar di mapel atau nonaktif", e.ID)
+func (e *TutorTidakValid) Error() string {
+	return fmt.Sprintf("tutor %s tidak terdaftar di mapel atau nonaktif", e.ID)
 }
 
 type SiswaTidakDitemukan struct {
@@ -256,21 +264,21 @@ type PertemuanFilter struct {
 }
 
 type PertemuanListItem struct {
-	PertemuanID uuid.UUID         `json:"pertemuan_id"`
-	Status      string            `json:"status"`
-	Catatan     *string           `json:"catatan"`
-	MapelID     int64             `json:"mapel_id"`
-	NamaMapel   string            `json:"nama_mapel"`
-	Lokasi      string            `json:"lokasi"`
-	Tanggal     string            `json:"tanggal"`
-	JamMulai    string            `json:"jam_mulai"`
-	JamSelesai  string            `json:"jam_selesai"`
-	DurasiMenit int16             `json:"durasi_menit"`
-	Tutor       []PengajarRingkas `json:"tutor"`
-	Siswa       []SiswaRingkas    `json:"siswa"`
+	PertemuanID uuid.UUID      `json:"pertemuan_id"`
+	Status      string         `json:"status"`
+	Catatan     *string        `json:"catatan"`
+	MapelID     int64          `json:"mapel_id"`
+	NamaMapel   string         `json:"nama_mapel"`
+	Lokasi      string         `json:"lokasi"`
+	Tanggal     string         `json:"tanggal"`
+	JamMulai    string         `json:"jam_mulai"`
+	JamSelesai  string         `json:"jam_selesai"`
+	DurasiMenit int16          `json:"durasi_menit"`
+	Tutor       []TutorRingkas `json:"tutor"`
+	Siswa       []SiswaRingkas `json:"siswa"`
 }
 
-type PengajarRingkas struct {
+type TutorRingkas struct {
 	TutorID   uuid.UUID `json:"tutor_id"`
 	NamaTutor string    `json:"nama_tutor"`
 }
@@ -282,6 +290,7 @@ type SiswaRingkas struct {
 
 type DetailPertemuan struct {
 	Pertemuan InfoPertemuan  `json:"pertemuan"`
+	Progres   Progres        `json:"progres"`
 	Siswa     []DetailSiswa  `json:"siswa"`
 	Tutor     []DetailTutor  `json:"tutor"`
 	Materi    []DetailMateri `json:"materi"`
@@ -334,14 +343,15 @@ type Aktor struct {
 	IsOwner bool
 }
 
-type DetailPertemuanPengajar struct {
-	Pertemuan InfoPertemuanPengajar `json:"pertemuan"`
-	Siswa     []DetailSiswaPengajar `json:"siswa"`
-	Tutor     []DetailTutorPengajar `json:"tutor"`
-	Materi    []DetailMateri        `json:"materi"`
+type DetailPertemuanUntukTutor struct {
+	Pertemuan InfoPertemuanUntukTutor `json:"pertemuan"`
+	Progres   Progres                 `json:"progres"`
+	Siswa     []DetailSiswaUntukTutor `json:"siswa"`
+	Tutor     []DetailTutorUntukTutor `json:"tutor"`
+	Materi    []DetailMateri          `json:"materi"`
 }
 
-type InfoPertemuanPengajar struct {
+type InfoPertemuanUntukTutor struct {
 	PertemuanID    uuid.UUID `json:"pertemuan_id"`
 	MapelID        int64     `json:"mapel_id"`
 	NamaMapel      string    `json:"nama_mapel"`
@@ -356,7 +366,7 @@ type InfoPertemuanPengajar struct {
 	DiperbaruiPada time.Time `json:"diperbarui_pada"`
 }
 
-type DetailSiswaPengajar struct {
+type DetailSiswaUntukTutor struct {
 	PertemuanSiswaID uuid.UUID `json:"pertemuan_siswa_id"`
 	SiswaID          uuid.UUID `json:"siswa_id"`
 	NamaSiswa        string    `json:"nama_siswa"`
@@ -364,7 +374,7 @@ type DetailSiswaPengajar struct {
 	Catatan          *string   `json:"catatan"`
 }
 
-type DetailTutorPengajar struct {
+type DetailTutorUntukTutor struct {
 	PertemuanTutorID uuid.UUID        `json:"pertemuan_tutor_id"`
 	TutorID          uuid.UUID        `json:"tutor_id"`
 	NamaTutor        string           `json:"nama_tutor"`
@@ -373,18 +383,25 @@ type DetailTutorPengajar struct {
 	TotalHonor       *decimal.Decimal `json:"total_honor,omitempty"`
 }
 
-type DetailMateri struct {
-	MateriID  int64          `json:"materi_id"`
-	Topik     string         `json:"topik"`
-	Deskripsi *string        `json:"deskripsi"`
-	Urutan    int16          `json:"urutan"`
-	Tujuan    []DetailTujuan `json:"tujuan"`
+type Progres struct {
+	Materi            bool          `json:"materi"`
+	KomponenPenilaian JumlahProgres `json:"komponen_penilaian"`
+	Absensi           bool          `json:"absensi"`
+	AbsensiAt         *time.Time    `json:"absensi_at"`
+	PenilaianSiswa    JumlahProgres `json:"penilaian_siswa"`
+	Dokumentasi       int64         `json:"dokumentasi"`
 }
 
-type DetailTujuan struct {
-	TujuanID     int64  `json:"tujuan_id"`
-	TujuanMateri string `json:"tujuan_materi"`
-	Urutan       int16  `json:"urutan"`
+type JumlahProgres struct {
+	Sudah int64 `json:"sudah"`
+	Total int64 `json:"total"`
+}
+
+type DetailMateri struct {
+	MateriID  int64   `json:"materi_id"`
+	Topik     string  `json:"topik"`
+	Deskripsi *string `json:"deskripsi"`
+	Urutan    int16   `json:"urutan"`
 }
 
 type SimpanMateriRequest struct {

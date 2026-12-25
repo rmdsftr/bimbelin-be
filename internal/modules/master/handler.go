@@ -24,7 +24,6 @@ type service interface {
 	CreateMateri(ctx context.Context, a Aktor, m CreateMateri) error
 	GetListMateri(ctx context.Context, a Aktor, p ListMateriParams) ([]Materi, int64, error)
 	UpdateMateri(ctx context.Context, a Aktor, id int64, m UpdateMateri) error
-	UpdateUrutanTujuanMateri(ctx context.Context, a Aktor, id int64, u UpdateUrutan) error
 	DeleteMateri(ctx context.Context, a Aktor, id int64) error
 	UpdateUrutanMateri(ctx context.Context, a Aktor, u UpdateUrutanMateri) error
 }
@@ -133,7 +132,7 @@ func (h *Handler) CreateMapel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httpx.WriteResponse(w, http.StatusCreated, "Mapel berhasil ditambahkan", nil)
+	httpx.WriteResponse(w, http.StatusCreated, "Mata pelajaran berhasil ditambahkan", nil)
 }
 
 func (h *Handler) ListMapel(w http.ResponseWriter, r *http.Request) {
@@ -170,7 +169,7 @@ func (h *Handler) UpdateMapel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httpx.WriteResponse(w, http.StatusOK, "Mapel berhasil diperbarui", nil)
+	httpx.WriteResponse(w, http.StatusOK, "Mata pelajaran berhasil diperbarui", nil)
 }
 
 func (h *Handler) DeleteMapel(w http.ResponseWriter, r *http.Request) {
@@ -186,9 +185,9 @@ func (h *Handler) DeleteMapel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	msg := "Mapel berhasil dihapus"
+	msg := "Mata pelajaran berhasil dihapus"
 	if softDelete {
-		msg = "Mapel dinonaktifkan karena masih digunakan"
+		msg = "Mata pelajaran dinonaktifkan karena masih digunakan"
 	}
 	httpx.WriteResponse(w, http.StatusOK, msg, HapusMapel{SoftDelete: softDelete})
 }
@@ -255,7 +254,7 @@ func (h *Handler) AktifkanMapel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httpx.WriteResponse(w, http.StatusOK, "Mapel berhasil diaktifkan kembali", nil)
+	httpx.WriteResponse(w, http.StatusOK, "Mata pelajaran berhasil diaktifkan kembali", nil)
 }
 
 func (h *Handler) UpdateMateri(w http.ResponseWriter, r *http.Request) {
@@ -283,33 +282,6 @@ func (h *Handler) UpdateMateri(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httpx.WriteResponse(w, http.StatusOK, "Materi berhasil diperbarui", nil)
-}
-
-func (h *Handler) UpdateUrutanTujuanMateri(w http.ResponseWriter, r *http.Request) {
-	a, err := aktorDari(r)
-	if err != nil {
-		httpx.WriteError(w, r, err)
-		return
-	}
-
-	id, err := httpx.PathInt64(r, "id")
-	if err != nil {
-		httpx.WriteError(w, r, err)
-		return
-	}
-
-	var req UpdateUrutan
-	if err := httpx.BindBody(w, r, &req); err != nil {
-		httpx.WriteError(w, r, err)
-		return
-	}
-
-	if err := h.svc.UpdateUrutanTujuanMateri(r.Context(), a, id, req); err != nil {
-		httpx.WriteError(w, r, err)
-		return
-	}
-
-	httpx.WriteResponse(w, http.StatusOK, "Berhasil memperbarui urutan tujuan materi", nil)
 }
 
 func (h *Handler) DeleteMateri(w http.ResponseWriter, r *http.Request) {

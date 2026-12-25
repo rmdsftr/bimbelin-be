@@ -22,6 +22,5 @@ func masterRoutes(mux *http.ServeMux, g guards, h *master.Handler) {
 	mux.Handle("GET /master/materi", g.login(h.ListMateri))
 	mux.Handle("PUT /master/materi/urutan", g.login(h.UpdateUrutanMateri))
 	mux.Handle("PATCH /master/materi/{id}", g.login(h.UpdateMateri))
-	mux.Handle("PUT /master/materi/{id}/tujuan/urutan", g.login(h.UpdateUrutanTujuanMateri))
 	mux.Handle("DELETE /master/materi/{id}", g.login(h.DeleteMateri))
 }

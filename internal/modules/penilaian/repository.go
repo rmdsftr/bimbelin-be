@@ -1,0 +1,636 @@
+package penilaian
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"bimbelin/internal/platform/database/sqlc"
+)
+
+type Repository struct {
+	db *pgxpool.Pool
+	q  *sqlc.Queries
+}
+
+func NewRepository(db *pgxpool.Pool, q *sqlc.Queries) *Repository {
+	return &Repository{
+		db: db,
+		q:  q,
+	}
+}
+
+func (r *Repository) CreatePenilaian(ctx context.Context, n NewPenilaian) (Penilaian, error) {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return Penilaian{}, fmt.Errorf("mulai transaksi buat penilaian: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	q := r.q.WithTx(tx)
+
+	pertemuanID, err := q.GetPertemuanIDSiswa(ctx, n.PertemuanSiswaID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Penilaian{}, ErrPertemuanSiswaTidakDitemukan
+	}
+	if err != nil {
+		return Penilaian{}, fmt.Errorf("ambil pertemuan siswa: %w", err)
+	}
+
+	status, err := q.LockPertemuanUntukPenilaian(ctx, pertemuanID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Penilaian{}, ErrPertemuanSiswaTidakDitemukan
+	}
+	if err != nil {
+		return Penilaian{}, fmt.Errorf("kunci pertemuan: %w", err)
+	}
+	if status == sqlc.StatusPertemuanEnumBatal {
+		return Penilaian{}, ErrPertemuanBatal
+	}
+
+	terdaftar, err := q.TutorTerdaftarPertemuan(ctx, sqlc.TutorTerdaftarPertemuanParams{
+		PertemuanID: pertemuanID,
+		TutorID:     n.TutorID,
+	})
+	if err != nil {
+		return Penilaian{}, fmt.Errorf("cek tutor pertemuan: %w", err)
+	}
+	if !terdaftar {
+		return Penilaian{}, ErrTutorTidakTerdaftar
+	}
+
+	materiIDs := make([]int64, 0, len(n.Komponen))
+	diminta := make(map[int64]struct{}, len(n.Komponen))
+	for _, k := range n.Komponen {
+		if _, ok := diminta[k.MateriID]; ok {
+			continue
+		}
+		diminta[k.MateriID] = struct{}{}
+		materiIDs = append(materiIDs, k.MateriID)
+	}
+	rows, err := q.ListMateriPertemuanUntukPenilaian(ctx, sqlc.ListMateriPertemuanUntukPenilaianParams{
+		PertemuanID: pertemuanID,
+		Ids:         materiIDs,
+	})
+	if err != nil {
+		return Penilaian{}, fmt.Errorf("cek materi pertemuan: %w", err)
+	}
+	valid := make(map[int64]struct{}, len(rows))
+	for _, id := range rows {
+		valid[id] = struct{}{}
+	}
+	for _, id := range materiIDs {
+		if _, ok := valid[id]; !ok {
+			return Penilaian{}, &MateriTidakValid{ID: id}
+		}
+	}
+
+	penilaianID, err := ambilAtauBuatPenilaian(ctx, q, n)
+	if err != nil {
+		return Penilaian{}, err
+	}
+
+	ringkasan, err := q.RingkasanKomponenPenilaian(ctx, penilaianID)
+	if err != nil {
+		return Penilaian{}, fmt.Errorf("ambil ringkasan komponen penilaian: %w", err)
+	}
+	if ringkasan.Jumlah+int64(len(n.Komponen)) > maksKomponen {
+		return Penilaian{}, &KomponenMelebihiBatas{Sudah: ringkasan.Jumlah}
+	}
+
+	params := sqlc.CreateKomponenPenilaianParams{
+		PenilaianID: penilaianID,
+		Ids:         make([]uuid.UUID, 0, len(n.Komponen)),
+		Urutan:      make([]int16, 0, len(n.Komponen)),
+		MateriIds:   make([]int64, 0, len(n.Komponen)),
+		Komponen:    make([]string, 0, len(n.Komponen)),
+	}
+	for i, k := range n.Komponen {
+		params.Ids = append(params.Ids, uuid.New())
+		params.Urutan = append(params.Urutan, ringkasan.MaxUrutan+int16(i+1))
+		params.MateriIds = append(params.MateriIds, k.MateriID)
+		params.Komponen = append(params.Komponen, k.Komponen)
+	}
+	if err := q.CreateKomponenPenilaian(ctx, params); err != nil {
+		return Penilaian{}, fmt.Errorf("buat komponen penilaian: %w", err)
+	}
+
+	pn, err := q.GetPenilaianLengkap(ctx, penilaianID)
+	if err != nil {
+		return Penilaian{}, fmt.Errorf("ambil penilaian: %w", err)
+	}
+	komponenRows, err := q.ListKomponenPenilaian(ctx, penilaianID)
+	if err != nil {
+		return Penilaian{}, fmt.Errorf("ambil komponen penilaian: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return Penilaian{}, fmt.Errorf("commit buat penilaian: %w", err)
+	}
+
+	komponen := make([]Komponen, 0, len(komponenRows))
+	for _, k := range komponenRows {
+		komponen = append(komponen, Komponen{
+			KomponenID:   k.ID,
+			Urutan:       k.Urutan,
+			MateriID:     k.MateriID,
+			TopikMateri:  k.TopikMateri,
+			Komponen:     k.Komponen,
+			CapaianSiswa: k.CapaianSiswa,
+			Nilai:        k.Nilai,
+		})
+	}
+	return Penilaian{
+		PenilaianID:      pn.ID,
+		PertemuanSiswaID: pn.PertemuanSiswaID,
+		TutorID:          pn.TutorID,
+		CatatanTutor:     pn.CatatanTutor,
+		Status:           string(pn.Status),
+		CreatedAt:        pn.CreatedAt.Time,
+		UpdatedAt:        pn.UpdatedAt.Time,
+		Komponen:         komponen,
+	}, nil
+}
+
+func ambilAtauBuatPenilaian(ctx context.Context, q *sqlc.Queries, n NewPenilaian) (uuid.UUID, error) {
+	kunci := sqlc.GetPenilaianSiswaTutorParams{
+		PertemuanSiswaID: n.PertemuanSiswaID,
+		TutorID:          n.TutorID,
+	}
+
+	ada, err := q.GetPenilaianSiswaTutor(ctx, kunci)
+	if err == nil {
+		if ada.Status == sqlc.StatusDokumenEnumFinal {
+			return uuid.Nil, ErrPenilaianFinal
+		}
+		return ada.ID, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, fmt.Errorf("ambil penilaian: %w", err)
+	}
+
+	id, err := q.CreatePenilaian(ctx, sqlc.CreatePenilaianParams{
+		ID:               uuid.New(),
+		PertemuanSiswaID: n.PertemuanSiswaID,
+		TutorID:          n.TutorID,
+	})
+	if err == nil {
+		return id, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, fmt.Errorf("buat penilaian: %w", err)
+	}
+
+	ada, err = q.GetPenilaianSiswaTutor(ctx, kunci)
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("ambil penilaian: %w", err)
+	}
+	if ada.Status == sqlc.StatusDokumenEnumFinal {
+		return uuid.Nil, ErrPenilaianFinal
+	}
+	return ada.ID, nil
+}
+
+func (r *Repository) GetPenilaianPertemuan(ctx context.Context, a Aktor, pertemuanID uuid.UUID) ([]SiswaPenilaian, error) {
+	tx, err := r.db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return nil, fmt.Errorf("mulai transaksi list penilaian: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	q := r.q.WithTx(tx)
+
+	ada, err := q.PertemuanAdaUntukPenilaian(ctx, pertemuanID)
+	if err != nil {
+		return nil, fmt.Errorf("cek pertemuan: %w", err)
+	}
+	if !ada {
+		return nil, ErrPertemuanTidakDitemukan
+	}
+
+	if !a.IsOwner {
+		terdaftar, err := q.TutorTerdaftarPertemuan(ctx, sqlc.TutorTerdaftarPertemuanParams{
+			PertemuanID: pertemuanID,
+			TutorID:     a.UserID,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("cek tutor pertemuan: %w", err)
+		}
+		if !terdaftar {
+			return nil, ErrBukanTutorPertemuan
+		}
+	}
+
+	list, err := bacaPenilaian(ctx, q, pertemuanID, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("commit list penilaian: %w", err)
+	}
+	return list, nil
+}
+
+func bacaPenilaian(ctx context.Context, q *sqlc.Queries, pertemuanID uuid.UUID, pertemuanSiswaID *uuid.UUID) ([]SiswaPenilaian, error) {
+	siswaRows, err := q.ListSiswaPenilaianPertemuan(ctx, sqlc.ListSiswaPenilaianPertemuanParams{
+		PertemuanID:      pertemuanID,
+		PertemuanSiswaID: pertemuanSiswaID,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("ambil siswa pertemuan: %w", err)
+	}
+	penilaianRows, err := q.ListPenilaianPertemuan(ctx, sqlc.ListPenilaianPertemuanParams{
+		PertemuanID:      pertemuanID,
+		PertemuanSiswaID: pertemuanSiswaID,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("ambil penilaian pertemuan: %w", err)
+	}
+	komponenRows, err := q.ListKomponenPenilaianPertemuan(ctx, sqlc.ListKomponenPenilaianPertemuanParams{
+		PertemuanID:      pertemuanID,
+		PertemuanSiswaID: pertemuanSiswaID,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("ambil komponen penilaian: %w", err)
+	}
+	return susunPenilaian(siswaRows, penilaianRows, komponenRows), nil
+}
+
+func susunPenilaian(siswaRows []sqlc.ListSiswaPenilaianPertemuanRow, penilaianRows []sqlc.ListPenilaianPertemuanRow, komponenRows []sqlc.ListKomponenPenilaianPertemuanRow) []SiswaPenilaian {
+	komponen := make(map[uuid.UUID][]KomponenPenilaian, len(penilaianRows))
+	for _, k := range komponenRows {
+		komponen[k.PenilaianID] = append(komponen[k.PenilaianID], KomponenPenilaian{
+			ID:           k.ID,
+			PenilaianID:  k.PenilaianID,
+			Urutan:       k.Urutan,
+			MateriID:     k.MateriID,
+			TopikMateri:  k.TopikMateri,
+			Komponen:     k.Komponen,
+			CapaianSiswa: k.CapaianSiswa,
+			Nilai:        k.Nilai,
+		})
+	}
+
+	penilaian := make(map[uuid.UUID][]PenilaianSiswa, len(siswaRows))
+	for _, p := range penilaianRows {
+		k := komponen[p.ID]
+		if k == nil {
+			k = []KomponenPenilaian{}
+		}
+		penilaian[p.PertemuanSiswaID] = append(penilaian[p.PertemuanSiswaID], PenilaianSiswa{
+			PenilaianID:  p.ID,
+			TutorID:      p.TutorID,
+			NamaTutor:    p.Nama,
+			CatatanTutor: p.CatatanTutor,
+			Status:       string(p.Status),
+			Komponen:     k,
+		})
+	}
+
+	list := make([]SiswaPenilaian, 0, len(siswaRows))
+	for _, s := range siswaRows {
+		p := penilaian[s.ID]
+		if p == nil {
+			p = []PenilaianSiswa{}
+		}
+		list = append(list, SiswaPenilaian{
+			PertemuanSiswaID: s.ID,
+			SiswaID:          s.SiswaID,
+			NamaSiswa:        s.NamaSiswa,
+			Kehadiran:        s.IsHadir,
+			Penilaian:        p,
+		})
+	}
+	return list
+}
+
+func (r *Repository) UbahKomponenPenilaian(ctx context.Context, a Aktor, penilaianID uuid.UUID, ids []uuid.UUID) (PenilaianSiswa, error) {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return PenilaianSiswa{}, fmt.Errorf("mulai transaksi ubah komponen penilaian: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	q := r.q.WithTx(tx)
+
+	if _, err := kunciPenilaianDraft(ctx, q, a, penilaianID); err != nil {
+		return PenilaianSiswa{}, err
+	}
+
+	existing, err := q.ListKomponenIDPenilaian(ctx, penilaianID)
+	if err != nil {
+		return PenilaianSiswa{}, fmt.Errorf("ambil komponen penilaian: %w", err)
+	}
+	milik := make(map[uuid.UUID]struct{}, len(existing))
+	for _, id := range existing {
+		milik[id] = struct{}{}
+	}
+	for _, id := range ids {
+		if _, ok := milik[id]; !ok {
+			return PenilaianSiswa{}, &KomponenTidakValid{ID: id}
+		}
+	}
+
+	if err := q.HapusKomponenSelain(ctx, sqlc.HapusKomponenSelainParams{
+		PenilaianID: penilaianID,
+		KeepIds:     ids,
+	}); err != nil {
+		return PenilaianSiswa{}, fmt.Errorf("hapus komponen penilaian: %w", err)
+	}
+	if err := q.NegasiUrutanKomponen(ctx, penilaianID); err != nil {
+		return PenilaianSiswa{}, fmt.Errorf("geser urutan komponen penilaian: %w", err)
+	}
+	rows, err := q.UpdateUrutanKomponen(ctx, sqlc.UpdateUrutanKomponenParams{
+		PenilaianID: penilaianID,
+		Ids:         ids,
+	})
+	if err != nil {
+		return PenilaianSiswa{}, fmt.Errorf("perbarui urutan komponen penilaian: %w", err)
+	}
+	if rows != int64(len(ids)) {
+		return PenilaianSiswa{}, fmt.Errorf("perbarui urutan komponen penilaian: %d dari %d baris", rows, len(ids))
+	}
+
+	hasil, err := ambilPenilaianSiswa(ctx, q, penilaianID)
+	if err != nil {
+		return PenilaianSiswa{}, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return PenilaianSiswa{}, fmt.Errorf("commit ubah komponen penilaian: %w", err)
+	}
+	return hasil, nil
+}
+
+func kunciPenilaianDraft(ctx context.Context, q *sqlc.Queries, a Aktor, penilaianID uuid.UUID) (sqlc.GetPenilaianUntukUbahRow, error) {
+	info, err := q.GetPenilaianUntukUbah(ctx, penilaianID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return sqlc.GetPenilaianUntukUbahRow{}, ErrPenilaianTidakDitemukan
+	}
+	if err != nil {
+		return sqlc.GetPenilaianUntukUbahRow{}, fmt.Errorf("ambil penilaian: %w", err)
+	}
+	if info.TutorID != a.UserID {
+		return sqlc.GetPenilaianUntukUbahRow{}, ErrBukanPemilikPenilaian
+	}
+
+	statusPertemuan, err := q.LockPertemuanUntukPenilaian(ctx, info.PertemuanID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return sqlc.GetPenilaianUntukUbahRow{}, ErrPenilaianTidakDitemukan
+	}
+	if err != nil {
+		return sqlc.GetPenilaianUntukUbahRow{}, fmt.Errorf("kunci pertemuan: %w", err)
+	}
+	if statusPertemuan == sqlc.StatusPertemuanEnumBatal {
+		return sqlc.GetPenilaianUntukUbahRow{}, ErrPertemuanBatal
+	}
+
+	status, err := q.LockPenilaian(ctx, penilaianID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return sqlc.GetPenilaianUntukUbahRow{}, ErrPenilaianTidakDitemukan
+	}
+	if err != nil {
+		return sqlc.GetPenilaianUntukUbahRow{}, fmt.Errorf("kunci penilaian: %w", err)
+	}
+	if status == sqlc.StatusDokumenEnumFinal {
+		return sqlc.GetPenilaianUntukUbahRow{}, ErrPenilaianFinal
+	}
+	return info, nil
+}
+
+func (r *Repository) SimpanPenilaianSiswa(ctx context.Context, a Aktor, penilaianID uuid.UUID, isi IsiPenilaian) (SiswaPenilaian, error) {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return SiswaPenilaian{}, fmt.Errorf("mulai transaksi simpan penilaian siswa: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	q := r.q.WithTx(tx)
+
+	info, err := kunciPenilaianDraft(ctx, q, a, penilaianID)
+	if err != nil {
+		return SiswaPenilaian{}, err
+	}
+
+	kehadiran, err := q.GetKehadiranUntukPenilaian(ctx, info.PertemuanSiswaID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return SiswaPenilaian{}, ErrPenilaianTidakDitemukan
+	}
+	if err != nil {
+		return SiswaPenilaian{}, fmt.Errorf("ambil kehadiran siswa: %w", err)
+	}
+	if !kehadiran.AbsensiAt.Valid {
+		return SiswaPenilaian{}, ErrBelumAbsensi
+	}
+	if !kehadiran.IsHadir {
+		return SiswaPenilaian{}, ErrSiswaTidakHadir
+	}
+
+	existing, err := q.ListKomponenIDPenilaian(ctx, penilaianID)
+	if err != nil {
+		return SiswaPenilaian{}, fmt.Errorf("ambil komponen penilaian: %w", err)
+	}
+	milik := make(map[uuid.UUID]struct{}, len(existing))
+	for _, id := range existing {
+		milik[id] = struct{}{}
+	}
+	for _, k := range isi.Komponen {
+		if _, ok := milik[k.ID]; !ok {
+			return SiswaPenilaian{}, &KomponenTidakValid{ID: k.ID}
+		}
+	}
+	if len(isi.Komponen) < len(existing) {
+		return SiswaPenilaian{}, &KomponenTidakLengkap{Kurang: len(existing) - len(isi.Komponen)}
+	}
+
+	params := sqlc.IsiKomponenPenilaianParams{
+		PenilaianID: penilaianID,
+		Ids:         make([]uuid.UUID, 0, len(isi.Komponen)),
+		Capaian:     make([]string, 0, len(isi.Komponen)),
+		Nilai:       make([]int16, 0, len(isi.Komponen)),
+	}
+	for _, k := range isi.Komponen {
+		capaian := ""
+		if k.CapaianSiswa != nil {
+			capaian = *k.CapaianSiswa
+		}
+		nilai := int16(-1)
+		if k.Nilai != nil {
+			nilai = *k.Nilai
+		}
+		params.Ids = append(params.Ids, k.ID)
+		params.Capaian = append(params.Capaian, capaian)
+		params.Nilai = append(params.Nilai, nilai)
+	}
+	rows, err := q.IsiKomponenPenilaian(ctx, params)
+	if err != nil {
+		return SiswaPenilaian{}, fmt.Errorf("isi komponen penilaian: %w", err)
+	}
+	if rows != int64(len(isi.Komponen)) {
+		return SiswaPenilaian{}, fmt.Errorf("isi komponen penilaian: %d dari %d baris", rows, len(isi.Komponen))
+	}
+
+	if err := q.SimpanCatatanPenilaian(ctx, sqlc.SimpanCatatanPenilaianParams{
+		CatatanTutor: isi.CatatanTutor,
+		ID:           penilaianID,
+	}); err != nil {
+		return SiswaPenilaian{}, fmt.Errorf("simpan catatan penilaian: %w", err)
+	}
+
+	list, err := bacaPenilaian(ctx, q, info.PertemuanID, &info.PertemuanSiswaID)
+	if err != nil {
+		return SiswaPenilaian{}, err
+	}
+	if len(list) != 1 {
+		return SiswaPenilaian{}, fmt.Errorf("baca penilaian siswa: %d baris", len(list))
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return SiswaPenilaian{}, fmt.Errorf("commit simpan penilaian siswa: %w", err)
+	}
+	return list[0], nil
+}
+
+func (r *Repository) SimpanKehadiran(ctx context.Context, a Aktor, pertemuanID uuid.UUID, list []KehadiranSiswa) ([]SiswaPenilaian, error) {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("mulai transaksi simpan kehadiran: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	q := r.q.WithTx(tx)
+
+	status, err := q.LockPertemuanUntukIsiPenilaian(ctx, pertemuanID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrPertemuanTidakDitemukan
+	}
+	if err != nil {
+		return nil, fmt.Errorf("kunci pertemuan: %w", err)
+	}
+
+	tutorTerdaftar, err := q.TutorTerdaftarPertemuan(ctx, sqlc.TutorTerdaftarPertemuanParams{
+		PertemuanID: pertemuanID,
+		TutorID:     a.UserID,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("cek tutor pertemuan: %w", err)
+	}
+	if !tutorTerdaftar {
+		return nil, ErrBukanTutorPertemuan
+	}
+	if status == sqlc.StatusPertemuanEnumBatal {
+		return nil, ErrPertemuanBatal
+	}
+
+	belum, err := q.CariKomponenBelumDibuat(ctx, pertemuanID)
+	if err == nil {
+		return nil, &KomponenBelumDibuat{NamaTutor: belum.NamaTutor, NamaSiswa: belum.NamaSiswa}
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return nil, fmt.Errorf("cek komponen penilaian: %w", err)
+	}
+
+	rows, err := q.ListSiswaUntukAbsensi(ctx, pertemuanID)
+	if err != nil {
+		return nil, fmt.Errorf("ambil siswa pertemuan: %w", err)
+	}
+	terdaftar := make(map[uuid.UUID]struct{}, len(rows))
+	for _, row := range rows {
+		terdaftar[row.SiswaID] = struct{}{}
+	}
+	diminta := make(map[uuid.UUID]bool, len(list))
+	for _, k := range list {
+		if _, ok := terdaftar[k.SiswaID]; !ok {
+			return nil, &SiswaTidakTerdaftar{ID: k.SiswaID}
+		}
+		diminta[k.SiswaID] = k.Hadir
+	}
+	if len(list) < len(rows) {
+		return nil, &SiswaKurang{Kurang: len(rows) - len(list)}
+	}
+
+	ubah := sqlc.UbahKehadiranSiswaPertemuanParams{
+		PertemuanID: pertemuanID,
+		Ids:         make([]uuid.UUID, 0, len(rows)),
+		Hadir:       make([]bool, 0, len(rows)),
+	}
+	for _, row := range rows {
+		hadir := diminta[row.SiswaID]
+		if hadir == row.IsHadir {
+			continue
+		}
+		if row.SudahDitagih {
+			return nil, &SiswaSudahDitagih{Nama: row.NamaSiswa}
+		}
+		if row.SudahDinilai {
+			return nil, &SiswaSudahDinilai{Nama: row.NamaSiswa}
+		}
+		ubah.Ids = append(ubah.Ids, row.ID)
+		ubah.Hadir = append(ubah.Hadir, hadir)
+	}
+
+	if len(ubah.Ids) > 0 {
+		n, err := q.UbahKehadiranSiswaPertemuan(ctx, ubah)
+		if err != nil {
+			return nil, fmt.Errorf("ubah kehadiran siswa: %w", err)
+		}
+		if n != int64(len(ubah.Ids)) {
+			return nil, fmt.Errorf("ubah kehadiran siswa: %d dari %d baris", n, len(ubah.Ids))
+		}
+		if err := q.HitungRingkasanPertemuan(ctx, pertemuanID); err != nil {
+			return nil, fmt.Errorf("hitung ringkasan pertemuan: %w", err)
+		}
+	}
+
+	if err := q.TandaiAbsensiPertemuan(ctx, pertemuanID); err != nil {
+		return nil, fmt.Errorf("tandai absensi pertemuan: %w", err)
+	}
+
+	hasil, err := bacaPenilaian(ctx, q, pertemuanID, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("commit simpan kehadiran: %w", err)
+	}
+	return hasil, nil
+}
+
+func ambilPenilaianSiswa(ctx context.Context, q *sqlc.Queries, penilaianID uuid.UUID) (PenilaianSiswa, error) {
+	ringkas, err := q.GetPenilaianRingkas(ctx, penilaianID)
+	if err != nil {
+		return PenilaianSiswa{}, fmt.Errorf("ambil penilaian: %w", err)
+	}
+	komponenRows, err := q.ListKomponenPenilaian(ctx, penilaianID)
+	if err != nil {
+		return PenilaianSiswa{}, fmt.Errorf("ambil komponen penilaian: %w", err)
+	}
+
+	komponen := make([]KomponenPenilaian, 0, len(komponenRows))
+	for _, k := range komponenRows {
+		komponen = append(komponen, KomponenPenilaian{
+			ID:           k.ID,
+			PenilaianID:  k.PenilaianID,
+			Urutan:       k.Urutan,
+			MateriID:     k.MateriID,
+			TopikMateri:  k.TopikMateri,
+			Komponen:     k.Komponen,
+			CapaianSiswa: k.CapaianSiswa,
+			Nilai:        k.Nilai,
+		})
+	}
+	return PenilaianSiswa{
+		PenilaianID:  ringkas.ID,
+		TutorID:      ringkas.TutorID,
+		NamaTutor:    ringkas.Nama,
+		CatatanTutor: ringkas.CatatanTutor,
+		Status:       string(ringkas.Status),
+		Komponen:     komponen,
+	}, nil
+}

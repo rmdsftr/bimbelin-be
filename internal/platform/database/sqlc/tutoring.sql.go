@@ -210,64 +210,6 @@ func (q *Queries) ListMapelTutor(ctx context.Context, arg ListMapelTutorParams) 
 	return items, nil
 }
 
-const listPengajarAktifByIDs = `-- name: ListPengajarAktifByIDs :many
-SELECT id FROM users WHERE id = ANY($1::uuid[]) AND is_active FOR SHARE
-`
-
-func (q *Queries) ListPengajarAktifByIDs(ctx context.Context, ids []uuid.UUID) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, listPengajarAktifByIDs, ids)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []uuid.UUID{}
-	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listPengajarByMapel = `-- name: ListPengajarByMapel :many
-SELECT tm.mapel_id, u.id, u.nama
-FROM mapel_tutor tm
-JOIN users u ON u.id = tm.user_id
-WHERE tm.mapel_id = ANY($1::bigint[]) AND u.is_active
-ORDER BY tm.mapel_id, LOWER(u.nama), u.id
-`
-
-type ListPengajarByMapelRow struct {
-	MapelID int64     `json:"mapel_id"`
-	ID      uuid.UUID `json:"id"`
-	Nama    string    `json:"nama"`
-}
-
-func (q *Queries) ListPengajarByMapel(ctx context.Context, mapelIds []int64) ([]ListPengajarByMapelRow, error) {
-	rows, err := q.db.Query(ctx, listPengajarByMapel, mapelIds)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListPengajarByMapelRow{}
-	for rows.Next() {
-		var i ListPengajarByMapelRow
-		if err := rows.Scan(&i.MapelID, &i.ID, &i.Nama); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listPertemuanTutor = `-- name: ListPertemuanTutor :many
 SELECT p.id, p.status, p.catatan, p.mapel_id, m.nama_mapel, p.lokasi, p.tanggal, p.jam_mulai, p.durasi_menit
 FROM pertemuan p
@@ -362,15 +304,62 @@ func (q *Queries) ListPertemuanTutor(ctx context.Context, arg ListPertemuanTutor
 	return items, nil
 }
 
-const pengajarAda = `-- name: PengajarAda :one
-SELECT EXISTS (SELECT 1 FROM users WHERE id = $1)
+const listTutorAktifByIDs = `-- name: ListTutorAktifByIDs :many
+SELECT id FROM users WHERE id = ANY($1::uuid[]) AND is_active FOR SHARE
 `
 
-func (q *Queries) PengajarAda(ctx context.Context, id uuid.UUID) (bool, error) {
-	row := q.db.QueryRow(ctx, pengajarAda, id)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
+func (q *Queries) ListTutorAktifByIDs(ctx context.Context, ids []uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listTutorAktifByIDs, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTutorByMapel = `-- name: ListTutorByMapel :many
+SELECT tm.mapel_id, u.id, u.nama
+FROM mapel_tutor tm
+JOIN users u ON u.id = tm.user_id
+WHERE tm.mapel_id = ANY($1::bigint[]) AND u.is_active
+ORDER BY tm.mapel_id, LOWER(u.nama), u.id
+`
+
+type ListTutorByMapelRow struct {
+	MapelID int64     `json:"mapel_id"`
+	ID      uuid.UUID `json:"id"`
+	Nama    string    `json:"nama"`
+}
+
+func (q *Queries) ListTutorByMapel(ctx context.Context, mapelIds []int64) ([]ListTutorByMapelRow, error) {
+	rows, err := q.db.Query(ctx, listTutorByMapel, mapelIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTutorByMapelRow{}
+	for rows.Next() {
+		var i ListTutorByMapelRow
+		if err := rows.Scan(&i.MapelID, &i.ID, &i.Nama); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const tambahTutorMapel = `-- name: TambahTutorMapel :execrows
@@ -390,4 +379,15 @@ func (q *Queries) TambahTutorMapel(ctx context.Context, arg TambahTutorMapelPara
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const tutorAda = `-- name: TutorAda :one
+SELECT EXISTS (SELECT 1 FROM users WHERE id = $1)
+`
+
+func (q *Queries) TutorAda(ctx context.Context, id uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, tutorAda, id)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }

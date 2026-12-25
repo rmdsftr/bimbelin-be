@@ -126,6 +126,30 @@ JOIN mapel m ON m.id = p.mapel_id
 LEFT JOIN users u ON u.id = p.created_by
 WHERE p.id = @id::uuid;
 
+-- name: GetProgresPertemuan :one
+SELECT p.absensi_at,
+       EXISTS (SELECT 1 FROM pertemuan_materi pm WHERE pm.pertemuan_id = p.id) AS ada_materi,
+       (SELECT COUNT(*)
+        FROM pertemuan_siswa ps
+        JOIN pertemuan_tutor pt ON pt.pertemuan_id = ps.pertemuan_id
+        WHERE ps.pertemuan_id = p.id AND ps.is_hadir) AS total_penilaian,
+       (SELECT COUNT(*)
+        FROM penilaian pn
+        JOIN pertemuan_siswa ps ON ps.id = pn.pertemuan_siswa_id
+        JOIN pertemuan_tutor pt ON pt.pertemuan_id = ps.pertemuan_id AND pt.tutor_id = pn.tutor_id
+        WHERE ps.pertemuan_id = p.id AND ps.is_hadir
+          AND EXISTS (SELECT 1 FROM komponen_penilaian kp WHERE kp.penilaian_id = pn.id)) AS sudah_komponen,
+       (SELECT COUNT(*)
+        FROM penilaian pn
+        JOIN pertemuan_siswa ps ON ps.id = pn.pertemuan_siswa_id
+        JOIN pertemuan_tutor pt ON pt.pertemuan_id = ps.pertemuan_id AND pt.tutor_id = pn.tutor_id
+        WHERE ps.pertemuan_id = p.id AND ps.is_hadir
+          AND EXISTS (SELECT 1 FROM komponen_penilaian kp WHERE kp.penilaian_id = pn.id)
+          AND NOT EXISTS (SELECT 1 FROM komponen_penilaian kp WHERE kp.penilaian_id = pn.id AND kp.nilai IS NULL)) AS sudah_dinilai,
+       (SELECT COUNT(*) FROM dokumentasi_pertemuan d WHERE d.pertemuan_id = p.id) AS jumlah_dokumentasi
+FROM pertemuan p
+WHERE p.id = $1;
+
 -- name: ListSiswaDetailPertemuan :many
 SELECT ps.id, ps.siswa_id, s.nama_siswa, ps.is_hadir, ps.tarif, ps.biaya_tambahan, ps.catatan
 FROM pertemuan_siswa ps
@@ -147,13 +171,6 @@ JOIN materi mt ON mt.id = pm.materi_id
 WHERE pm.pertemuan_id = $1
 ORDER BY pm.urutan;
 
--- name: ListTujuanDetailPertemuan :many
-SELECT tm.materi_id, tm.id, tm.deskripsi, tm.urutan
-FROM tujuan_materi tm
-JOIN pertemuan_materi pm ON pm.materi_id = tm.materi_id
-WHERE pm.pertemuan_id = $1
-ORDER BY tm.materi_id, tm.urutan;
-
 -- name: LockPertemuanUntukMateri :one
 SELECT p.mapel_id, p.status
 FROM pertemuan p
@@ -168,6 +185,17 @@ SELECT mt.id, mt.topik, mt.is_active,
        ) AS sudah_terpasang
 FROM materi mt
 WHERE mt.id = ANY(@ids::bigint[]) AND mt.mapel_id = @mapel_id::bigint;
+
+-- name: MateriDipakaiPenilaianPertemuan :one
+SELECT mt.topik
+FROM komponen_penilaian kp
+JOIN penilaian pn ON pn.id = kp.penilaian_id
+JOIN pertemuan_siswa ps ON ps.id = pn.pertemuan_siswa_id
+JOIN materi mt ON mt.id = kp.materi_id
+WHERE ps.pertemuan_id = @pertemuan_id::uuid
+  AND NOT (kp.materi_id = ANY(@materi_ids::bigint[]))
+ORDER BY LOWER(mt.topik)
+LIMIT 1;
 
 -- name: HapusMateriPertemuan :exec
 DELETE FROM pertemuan_materi WHERE pertemuan_id = $1;
@@ -194,10 +222,20 @@ UPDATE pertemuan p SET
     bagi_hasil_tutor = COALESCE((SELECT SUM(pt.total_honor) FROM pertemuan_tutor pt WHERE pt.pertemuan_id = p.id), 0)
 WHERE p.id = @id::uuid;
 
+-- name: ResetAbsensiPertemuan :exec
+UPDATE pertemuan SET absensi_at = NULL WHERE id = $1;
+
 -- name: GetPertemuanSiswaUntukHapus :one
 SELECT ps.id, s.nama_siswa,
        EXISTS (SELECT 1 FROM tagihan_item ti WHERE ti.pertemuan_siswa_id = ps.id) AS sudah_ditagih,
-       EXISTS (SELECT 1 FROM penilaian pn WHERE pn.pertemuan_siswa_id = ps.id) AS sudah_dinilai,
+       EXISTS (
+           SELECT 1 FROM penilaian pn
+           WHERE pn.pertemuan_siswa_id = ps.id
+             AND (pn.status = 'final' OR pn.catatan_tutor IS NOT NULL OR EXISTS (
+                 SELECT 1 FROM komponen_penilaian kp
+                 WHERE kp.penilaian_id = pn.id AND (kp.nilai IS NOT NULL OR kp.capaian_siswa IS NOT NULL)
+             ))
+       ) AS sudah_dinilai,
        (SELECT COUNT(*) FROM pertemuan_siswa x WHERE x.pertemuan_id = ps.pertemuan_id) AS jumlah_siswa
 FROM pertemuan_siswa ps
 JOIN siswa s ON s.id = ps.siswa_id
@@ -210,7 +248,14 @@ DELETE FROM pertemuan_siswa WHERE id = $1;
 -- name: GetPertemuanSiswaUntukUbah :one
 SELECT ps.id, s.nama_siswa, ps.tarif, ps.is_hadir,
        EXISTS (SELECT 1 FROM tagihan_item ti WHERE ti.pertemuan_siswa_id = ps.id) AS sudah_ditagih,
-       EXISTS (SELECT 1 FROM penilaian pn WHERE pn.pertemuan_siswa_id = ps.id) AS sudah_dinilai
+       EXISTS (
+           SELECT 1 FROM penilaian pn
+           WHERE pn.pertemuan_siswa_id = ps.id
+             AND (pn.status = 'final' OR pn.catatan_tutor IS NOT NULL OR EXISTS (
+                 SELECT 1 FROM komponen_penilaian kp
+                 WHERE kp.penilaian_id = pn.id AND (kp.nilai IS NOT NULL OR kp.capaian_siswa IS NOT NULL)
+             ))
+       ) AS sudah_dinilai
 FROM pertemuan_siswa ps
 JOIN siswa s ON s.id = ps.siswa_id
 WHERE ps.pertemuan_id = @pertemuan_id::uuid AND ps.siswa_id = @siswa_id::uuid
@@ -246,12 +291,23 @@ SELECT pt.id, u.nama,
            SELECT 1 FROM penilaian pn
            JOIN pertemuan_siswa ps ON ps.id = pn.pertemuan_siswa_id
            WHERE ps.pertemuan_id = pt.pertemuan_id AND pn.tutor_id = pt.tutor_id
+             AND (pn.status = 'final' OR pn.catatan_tutor IS NOT NULL OR EXISTS (
+                 SELECT 1 FROM komponen_penilaian kp
+                 WHERE kp.penilaian_id = pn.id AND (kp.nilai IS NOT NULL OR kp.capaian_siswa IS NOT NULL)
+             ))
        ) AS sudah_menilai,
        (SELECT COUNT(*) FROM pertemuan_tutor x WHERE x.pertemuan_id = pt.pertemuan_id) AS jumlah_tutor
 FROM pertemuan_tutor pt
 JOIN users u ON u.id = pt.tutor_id
 WHERE pt.pertemuan_id = @pertemuan_id::uuid AND pt.tutor_id = @tutor_id::uuid
 FOR UPDATE OF pt;
+
+-- name: HapusPenilaianTutorPertemuan :exec
+DELETE FROM penilaian pn
+USING pertemuan_siswa ps
+WHERE ps.id = pn.pertemuan_siswa_id
+  AND ps.pertemuan_id = @pertemuan_id::uuid
+  AND pn.tutor_id = @tutor_id::uuid;
 
 -- name: HapusPertemuanTutor :exec
 DELETE FROM pertemuan_tutor WHERE id = $1;

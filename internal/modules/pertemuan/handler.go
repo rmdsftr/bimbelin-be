@@ -15,7 +15,7 @@ type service interface {
 	CreatePertemuan(ctx context.Context, createdBy uuid.UUID, body CreatePertemuanRequest) (Pertemuan, error)
 	GetListPertemuan(ctx context.Context, p ListPertemuanParams) ([]PertemuanListItem, int64, error)
 	GetDetailPertemuan(ctx context.Context, id uuid.UUID) (DetailPertemuan, error)
-	GetDetailPertemuanPengajar(ctx context.Context, tutorID, id uuid.UUID) (DetailPertemuanPengajar, error)
+	GetDetailPertemuanUntukTutor(ctx context.Context, tutorID, id uuid.UUID) (DetailPertemuanUntukTutor, error)
 	SimpanMateriPertemuan(ctx context.Context, a Aktor, id uuid.UUID, body SimpanMateriRequest) ([]DetailMateri, error)
 	TambahSiswaPertemuan(ctx context.Context, id uuid.UUID, body TambahSiswaRequest) (DetailPertemuan, error)
 	HapusSiswaPertemuan(ctx context.Context, id, siswaID uuid.UUID) (DetailPertemuan, error)
@@ -111,7 +111,7 @@ func (h *Handler) DetailPertemuan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	detail, err := h.svc.GetDetailPertemuanPengajar(r.Context(), a.UserID, id)
+	detail, err := h.svc.GetDetailPertemuanUntukTutor(r.Context(), a.UserID, id)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -244,7 +244,7 @@ func (h *Handler) UbahTutorPertemuan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httpx.WriteResponse(w, http.StatusOK, "Honor pengajar berhasil diubah", detail)
+	httpx.WriteResponse(w, http.StatusOK, "Honor tutor berhasil diubah", detail)
 }
 
 func (h *Handler) HapusTutorPertemuan(w http.ResponseWriter, r *http.Request) {
@@ -266,7 +266,7 @@ func (h *Handler) HapusTutorPertemuan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httpx.WriteResponse(w, http.StatusOK, "Pengajar berhasil dihapus dari pertemuan", detail)
+	httpx.WriteResponse(w, http.StatusOK, "Tutor berhasil dihapus dari pertemuan", detail)
 }
 
 func (h *Handler) TambahTutorPertemuan(w http.ResponseWriter, r *http.Request) {
@@ -288,7 +288,7 @@ func (h *Handler) TambahTutorPertemuan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httpx.WriteResponse(w, http.StatusCreated, "Pengajar berhasil ditambahkan ke pertemuan", detail)
+	httpx.WriteResponse(w, http.StatusCreated, "Tutor berhasil ditambahkan ke pertemuan", detail)
 }
 
 func aktorDari(r *http.Request) (Aktor, error) {

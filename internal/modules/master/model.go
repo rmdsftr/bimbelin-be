@@ -18,12 +18,11 @@ var ErrMapelTidakDitemukan = errors.New("mapel tidak ditemukan")
 var ErrMapelNonaktif = errors.New("mapel sudah nonaktif")
 var ErrDuplicateMateri = errors.New("topik materi sudah ada")
 var ErrMateriTidakDitemukan = errors.New("materi tidak ditemukan")
-var ErrTujuanTidakDitemukan = errors.New("tujuan materi tidak ditemukan")
-var ErrUrutanTujuanTidakValid = errors.New("daftar urutan tidak berisi semua tujuan materi")
 var ErrMateriDipakai = errors.New("materi masih digunakan")
 var ErrUrutanMateriTidakValid = errors.New("daftar urutan tidak berisi semua materi")
 var ErrRentangKelasBentrok = errors.New("ada siswa di luar rentang kelas baru")
-var ErrBukanPengajarMapel = errors.New("bukan pengajar mapel")
+var ErrBukanTutorMapel = errors.New("bukan tutor mapel")
+var ErrMateriDipakaiPenilaian = errors.New("materi dipakai penilaian")
 
 type CreateJenjang struct {
 	NamaJenjang        string           `json:"nama_jenjang"`
@@ -76,30 +75,22 @@ type Mapel struct {
 }
 
 type CreateMateri struct {
-	MapelID   int64    `json:"mapel_id"`
-	JenjangID int64    `json:"jenjang_id"`
-	Topik     string   `json:"topik"`
-	Deskripsi *string  `json:"deskripsi"`
-	Tujuan    []string `json:"tujuan"`
-}
-
-type TujuanMateri struct {
-	ID        int64  `json:"id"`
-	Urutan    int16  `json:"urutan"`
-	Deskripsi string `json:"deskripsi"`
+	MapelID   int64   `json:"mapel_id"`
+	JenjangID int64   `json:"jenjang_id"`
+	Topik     string  `json:"topik"`
+	Deskripsi *string `json:"deskripsi"`
 }
 
 type Materi struct {
-	ID          int64          `json:"id"`
-	MapelID     int64          `json:"mapel_id"`
-	NamaMapel   string         `json:"nama_mapel"`
-	JenjangID   int64          `json:"jenjang_id"`
-	NamaJenjang string         `json:"nama_jenjang"`
-	Topik       string         `json:"topik"`
-	Deskripsi   *string        `json:"deskripsi"`
-	Urutan      int16          `json:"urutan"`
-	IsActive    bool           `json:"is_active"`
-	Tujuan      []TujuanMateri `json:"tujuan"`
+	ID          int64   `json:"id"`
+	MapelID     int64   `json:"mapel_id"`
+	NamaMapel   string  `json:"nama_mapel"`
+	JenjangID   int64   `json:"jenjang_id"`
+	NamaJenjang string  `json:"nama_jenjang"`
+	Topik       string  `json:"topik"`
+	Deskripsi   *string `json:"deskripsi"`
+	Urutan      int16   `json:"urutan"`
+	IsActive    bool    `json:"is_active"`
 }
 
 type ListMateriParams struct {
@@ -134,15 +125,9 @@ func (e *MapelDuplikat) Error() string {
 	return "nama mapel sudah ada"
 }
 
-type UpdateTujuan struct {
-	ID        *int64 `json:"id"`
-	Deskripsi string `json:"deskripsi"`
-}
-
 type UpdateMateri struct {
-	Topik     optional.Value[string]         `json:"topik"`
-	Deskripsi optional.Value[string]         `json:"deskripsi"`
-	Tujuan    optional.Value[[]UpdateTujuan] `json:"tujuan"`
+	Topik     optional.Value[string] `json:"topik"`
+	Deskripsi optional.Value[string] `json:"deskripsi"`
 }
 
 type UpdateUrutanMateri struct {
