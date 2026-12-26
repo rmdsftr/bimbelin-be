@@ -6,6 +6,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"bimbelin/internal/modules/akun"
+	"bimbelin/internal/modules/honor"
 	"bimbelin/internal/modules/master"
 	"bimbelin/internal/modules/penilaian"
 	"bimbelin/internal/modules/pertemuan"
@@ -38,6 +39,7 @@ func New(db *pgxpool.Pool, cfg config.Config) http.Handler {
 	pertemuanSvc := pertemuan.NewService(pertemuan.NewRepository(db, q, storage.NewR2(cfg.Cloudflare)))
 	penilaianSvc := penilaian.NewService(penilaian.NewRepository(db, q))
 	tagihanSvc := tagihan.NewService(tagihan.NewRepository(db, q))
+	honorSvc := honor.NewService(honor.NewRepository(db, q))
 
 	g := newGuards(auth.New(tokens, userSvc))
 
@@ -52,6 +54,7 @@ func New(db *pgxpool.Pool, cfg config.Config) http.Handler {
 	pertemuanRoutes(mux, g, pertemuan.NewHandler(pertemuanSvc))
 	penilaianRoutes(mux, g, penilaian.NewHandler(penilaianSvc))
 	tagihanRoutes(mux, g, tagihan.NewHandler(tagihanSvc))
+	honorRoutes(mux, g, honor.NewHandler(honorSvc))
 
 	var handler http.Handler = mux
 	handler = recovery.New(handler)
