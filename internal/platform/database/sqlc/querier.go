@@ -8,6 +8,7 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type Querier interface {
@@ -55,13 +56,21 @@ type Querier interface {
 	CreateTagihanItem(ctx context.Context, arg CreateTagihanItemParams) error
 	CreateTarifSiswa(ctx context.Context, arg CreateTarifSiswaParams) (CreateTarifSiswaRow, error)
 	CreateUser(ctx context.Context, arg CreateUserParams) (CreateUserRow, error)
+	DashboardGrafik(ctx context.Context, arg DashboardGrafikParams) ([]DashboardGrafikRow, error)
+	DashboardHonorTutor(ctx context.Context, arg DashboardHonorTutorParams) (DashboardHonorTutorRow, error)
+	DashboardJadwal(ctx context.Context, arg DashboardJadwalParams) ([]DashboardJadwalRow, error)
+	DashboardKeuangan(ctx context.Context, arg DashboardKeuanganParams) (DashboardKeuanganRow, error)
+	DashboardRingkasan(ctx context.Context, arg DashboardRingkasanParams) (DashboardRingkasanRow, error)
+	DashboardTindakLanjut(ctx context.Context, hariIni pgtype.Date) (DashboardTindakLanjutRow, error)
+	DashboardTindakLanjutTutor(ctx context.Context, arg DashboardTindakLanjutTutorParams) (DashboardTindakLanjutTutorRow, error)
 	DeleteJenjang(ctx context.Context, id int64) (int64, error)
 	DeleteMapel(ctx context.Context, id int64) error
 	DeleteMateri(ctx context.Context, id int64) error
 	DeleteSiswa(ctx context.Context, id uuid.UUID) (int64, error)
 	DeleteTarifSiswa(ctx context.Context, id uuid.UUID) (int64, error)
-	DeleteUser(ctx context.Context, id uuid.UUID) (int64, error)
+	DeleteUser(ctx context.Context, id uuid.UUID) (*string, error)
 	FinalkanPenilaianPertemuan(ctx context.Context, pertemuanID uuid.UUID) error
+	GantiPassword(ctx context.Context, arg GantiPasswordParams) (int64, error)
 	GetDetailUser(ctx context.Context, id uuid.UUID) (GetDetailUserRow, error)
 	GetDokumentasiUntukHapus(ctx context.Context, arg GetDokumentasiUntukHapusParams) (GetDokumentasiUntukHapusRow, error)
 	GetHonor(ctx context.Context, id uuid.UUID) (GetHonorRow, error)
@@ -95,6 +104,7 @@ type Querier interface {
 	GetTutorUntukHonor(ctx context.Context, id uuid.UUID) (string, error)
 	GetUserIdentityByEmail(ctx context.Context, email string) (GetUserIdentityByEmailRow, error)
 	GetUserIdentityByGoogleID(ctx context.Context, googleID *string) (GetUserIdentityByGoogleIDRow, error)
+	GetUserIdentityByID(ctx context.Context, id uuid.UUID) (GetUserIdentityByIDRow, error)
 	GetUserPayload(ctx context.Context, id uuid.UUID) (GetUserPayloadRow, error)
 	GetUserProfile(ctx context.Context, id uuid.UUID) (GetUserProfileRow, error)
 	HapusDokumentasi(ctx context.Context, id uuid.UUID) error
@@ -164,6 +174,7 @@ type Querier interface {
 	ListTutorDetailPertemuan(ctx context.Context, pertemuanID uuid.UUID) ([]ListTutorDetailPertemuanRow, error)
 	ListTutorIDPertemuan(ctx context.Context, pertemuanID uuid.UUID) ([]uuid.UUID, error)
 	ListUsers(ctx context.Context, arg ListUsersParams) ([]ListUsersRow, error)
+	LockFotoUser(ctx context.Context, id uuid.UUID) (*string, error)
 	LockHonorUntukUbah(ctx context.Context, id uuid.UUID) (LockHonorUntukUbahRow, error)
 	LockLaporanUntukUbah(ctx context.Context, id uuid.UUID) (LockLaporanUntukUbahRow, error)
 	LockMapel(ctx context.Context, id int64) (int64, error)
@@ -206,6 +217,8 @@ type Querier interface {
 	TandaiAbsensiPertemuan(ctx context.Context, id uuid.UUID) error
 	TutorAda(ctx context.Context, id uuid.UUID) (bool, error)
 	TutorTerdaftarPertemuan(ctx context.Context, arg TutorTerdaftarPertemuanParams) (bool, error)
+	UbahDataUser(ctx context.Context, arg UbahDataUserParams) (int64, error)
+	UbahFotoUser(ctx context.Context, arg UbahFotoUserParams) error
 	UbahHonor(ctx context.Context, arg UbahHonorParams) error
 	UbahKehadiranSiswaPertemuan(ctx context.Context, arg UbahKehadiranSiswaPertemuanParams) (int64, error)
 	UbahLaporan(ctx context.Context, arg UbahLaporanParams) error

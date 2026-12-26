@@ -6,6 +6,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"bimbelin/internal/modules/akun"
+	"bimbelin/internal/modules/dashboard"
 	"bimbelin/internal/modules/honor"
 	"bimbelin/internal/modules/laporan"
 	"bimbelin/internal/modules/master"
@@ -32,24 +33,26 @@ func New(db *pgxpool.Pool, cfg config.Config) http.Handler {
 
 	auth.SetCookieSecure(cfg.Auth.CookieSecure)
 	tokens := auth.NewToken(cfg.Auth)
+	r2 := storage.NewR2(cfg.Cloudflare)
 
-	userSvc := users.NewService(users.NewRepository(db, q))
+	userSvc := users.NewService(users.NewRepository(db, q, r2))
 	akunSvc := akun.NewService(akun.NewRepository(db, q), tokens, userSvc, oauth.NewGoogle(cfg.Google))
 	masterSvc := master.NewService(master.NewRepository(db, q))
 	siswaSvc := siswa.NewService(siswa.NewRepository(db, q))
 	tutoringSvc := tutoring.NewService(tutoring.NewRepository(db, q))
-	pertemuanSvc := pertemuan.NewService(pertemuan.NewRepository(db, q, storage.NewR2(cfg.Cloudflare)))
+	pertemuanSvc := pertemuan.NewService(pertemuan.NewRepository(db, q, r2))
 	penilaianSvc := penilaian.NewService(penilaian.NewRepository(db, q))
 	tagihanSvc := tagihan.NewService(tagihan.NewRepository(db, q))
 	honorSvc := honor.NewService(honor.NewRepository(db, q))
 	laporanSvc := laporan.NewService(laporan.NewRepository(db, q), ai.NewGemini(cfg.AI))
+	dashboardSvc := dashboard.NewService(dashboard.NewRepository(q))
 
 	g := newGuards(auth.New(tokens, userSvc))
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", notFound)
 
-	akunRoutes(mux, akun.NewHandler(akunSvc))
+	akunRoutes(mux, g, akun.NewHandler(akunSvc))
 	userRoutes(mux, g, users.NewHandler(userSvc))
 	masterRoutes(mux, g, master.NewHandler(masterSvc))
 	siswaRoutes(mux, g, siswa.NewHandler(siswaSvc))
@@ -59,6 +62,7 @@ func New(db *pgxpool.Pool, cfg config.Config) http.Handler {
 	tagihanRoutes(mux, g, tagihan.NewHandler(tagihanSvc))
 	honorRoutes(mux, g, honor.NewHandler(honorSvc))
 	laporanRoutes(mux, g, laporan.NewHandler(laporanSvc))
+	dashboardRoutes(mux, g, dashboard.NewHandler(dashboardSvc))
 
 	var handler http.Handler = mux
 	handler = recovery.New(handler)

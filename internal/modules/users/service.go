@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"net/mail"
 	"regexp"
 	"strings"
@@ -13,7 +15,10 @@ import (
 
 	"bimbelin/internal/platform/httpx"
 	"bimbelin/internal/platform/middleware/auth"
+	"bimbelin/internal/platform/optional"
 )
+
+const maksUkuranFoto = 10 << 20
 
 type repository interface {
 	GetSession(ctx context.Context, id uuid.UUID) (Session, error)
@@ -21,6 +26,9 @@ type repository interface {
 	GetDetailUser(ctx context.Context, id uuid.UUID) (DetailUser, error)
 	UbahStatusUser(ctx context.Context, id uuid.UUID, aktif bool) (DetailUser, error)
 	UbahRoleUser(ctx context.Context, id uuid.UUID, role string) (DetailUser, error)
+	UbahDataUser(ctx context.Context, u UbahDataUser) (DetailUser, error)
+	UbahFotoUser(ctx context.Context, id uuid.UUID, foto FotoBaru) (DetailUser, error)
+	HapusFotoUser(ctx context.Context, id uuid.UUID) (DetailUser, error)
 	DeleteUser(ctx context.Context, id uuid.UUID) error
 	GetListUsers(ctx context.Context, f UserFilter) ([]User, error)
 	CountTotalUsers(ctx context.Context, f UserFilter) (int64, error)
@@ -114,6 +122,140 @@ func (s *Service) UbahRoleUser(ctx context.Context, aktorID, id uuid.UUID, body 
 		return DetailUser{}, err
 	}
 	return d, nil
+}
+
+func (s *Service) UbahDataUser(ctx context.Context, id uuid.UUID, body UbahDataUserRequest) (DetailUser, error) {
+	u, err := validasiUbahData(id, body)
+	if err != nil {
+		return DetailUser{}, err
+	}
+
+	d, err := s.repo.UbahDataUser(ctx, u)
+	if errors.Is(err, ErrUserNotFound) {
+		return DetailUser{}, httpx.NotFound("Akun tidak ditemukan", err)
+	}
+	if err != nil {
+		return DetailUser{}, err
+	}
+	return d, nil
+}
+
+func validasiUbahData(id uuid.UUID, body UbahDataUserRequest) (UbahDataUser, error) {
+	if !body.Nama.Set && !body.NoHp.Set && !body.NamaBank.Set && !body.NoRekening.Set {
+		return UbahDataUser{}, httpx.BadRequest("Tidak ada data yang diubah", nil)
+	}
+
+	u := UbahDataUser{
+		ID:            id,
+		SetNama:       body.Nama.Set,
+		SetNoHp:       body.NoHp.Set,
+		SetNamaBank:   body.NamaBank.Set,
+		SetNoRekening: body.NoRekening.Set,
+	}
+	var err error
+
+	if u.SetNama {
+		if u.Nama, err = cekNama(teks(body.Nama)); err != nil {
+			return UbahDataUser{}, err
+		}
+	}
+	if u.NoHp, err = cekNoHp(teks(body.NoHp)); err != nil {
+		return UbahDataUser{}, err
+	}
+	if u.NamaBank, err = cekNamaBank(teks(body.NamaBank)); err != nil {
+		return UbahDataUser{}, err
+	}
+	if u.NoRekening, err = cekNoRekening(teks(body.NoRekening)); err != nil {
+		return UbahDataUser{}, err
+	}
+	return u, nil
+}
+
+func teks(v optional.Value[string]) string {
+	if v.Null {
+		return ""
+	}
+	return v.V
+}
+
+func (s *Service) UbahFotoUser(ctx context.Context, id uuid.UUID, in UbahFotoUserInput) (DetailUser, error) {
+	if len(in.Foto) == 0 {
+		return DetailUser{}, httpx.BadRequest("Foto wajib diisi", nil)
+	}
+	if len(in.Foto) > 1 {
+		return DetailUser{}, httpx.BadRequest("Foto profil hanya boleh satu", nil)
+	}
+
+	fh := in.Foto[0]
+	if fh.Size > maksUkuranFoto {
+		return DetailUser{}, fotoTerlaluBesar(nil)
+	}
+
+	f, err := fh.Open()
+	if err != nil {
+		return DetailUser{}, fmt.Errorf("buka foto profil: %w", err)
+	}
+	defer f.Close()
+
+	contentType, ekstensi, err := deteksiFoto(f)
+	if err != nil {
+		return DetailUser{}, fmt.Errorf("baca foto profil: %w", err)
+	}
+	if contentType == "" {
+		return DetailUser{}, httpx.BadRequest("Foto harus berformat JPG, PNG, atau WEBP", nil)
+	}
+
+	d, err := s.repo.UbahFotoUser(ctx, id, FotoBaru{
+		Key:         fmt.Sprintf("profil/%s/%s.%s", id, uuid.New(), ekstensi),
+		Isi:         f,
+		Ukuran:      fh.Size,
+		ContentType: contentType,
+	})
+	if errors.Is(err, ErrUserNotFound) {
+		return DetailUser{}, httpx.NotFound("Akun tidak ditemukan", err)
+	}
+	if err != nil {
+		return DetailUser{}, err
+	}
+	return d, nil
+}
+
+func (s *Service) HapusFotoUser(ctx context.Context, id uuid.UUID) (DetailUser, error) {
+	d, err := s.repo.HapusFotoUser(ctx, id)
+	switch {
+	case errors.Is(err, ErrUserNotFound):
+		return DetailUser{}, httpx.NotFound("Akun tidak ditemukan", err)
+	case errors.Is(err, ErrFotoBelumAda):
+		return DetailUser{}, httpx.NotFound("Foto profil belum ada", err)
+	case err != nil:
+		return DetailUser{}, err
+	}
+	return d, nil
+}
+
+func fotoTerlaluBesar(cause error) error {
+	return httpx.BadRequest(fmt.Sprintf("Foto maksimal %d MB", maksUkuranFoto>>20), cause)
+}
+
+func deteksiFoto(f io.ReadSeeker) (string, string, error) {
+	kepala := make([]byte, 512)
+	n, err := io.ReadFull(f, kepala)
+	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		return "", "", err
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return "", "", err
+	}
+
+	switch http.DetectContentType(kepala[:n]) {
+	case "image/jpeg":
+		return "image/jpeg", "jpg", nil
+	case "image/png":
+		return "image/png", "png", nil
+	case "image/webp":
+		return "image/webp", "webp", nil
+	}
+	return "", "", nil
 }
 
 func cekRole(role string) (string, error) {
@@ -218,12 +360,9 @@ func (s *Service) CreateUser(ctx context.Context, body CreateUserRequest) (User,
 }
 
 func validasiAkunBaru(body CreateUserRequest) (NewUser, error) {
-	nama := strings.TrimSpace(body.Nama)
-	if nama == "" {
-		return NewUser{}, httpx.BadRequest("Nama wajib diisi", nil)
-	}
-	if utf8.RuneCountInString(nama) > 100 {
-		return NewUser{}, httpx.BadRequest("Nama maksimal 100 karakter", nil)
+	nama, err := cekNama(body.Nama)
+	if err != nil {
+		return NewUser{}, err
 	}
 
 	email := strings.TrimSpace(body.Email)
@@ -249,34 +388,67 @@ func validasiAkunBaru(body CreateUserRequest) (NewUser, error) {
 
 	u := NewUser{Nama: nama, Email: email, Role: role}
 
-	if noHp := strings.TrimSpace(body.NoHp); noHp != "" {
-		if !polaNoHp.MatchString(noHp) {
-			return NewUser{}, httpx.BadRequest("No. HP hanya boleh berisi angka, boleh diawali +", nil)
-		}
-		if len(noHp) > 20 {
-			return NewUser{}, httpx.BadRequest("No. HP maksimal 20 karakter", nil)
-		}
-		u.NoHp = &noHp
+	if u.NoHp, err = cekNoHp(body.NoHp); err != nil {
+		return NewUser{}, err
 	}
-
-	if namaBank := strings.TrimSpace(body.NamaBank); namaBank != "" {
-		if utf8.RuneCountInString(namaBank) > 50 {
-			return NewUser{}, httpx.BadRequest("Nama bank maksimal 50 karakter", nil)
-		}
-		u.NamaBank = &namaBank
+	if u.NamaBank, err = cekNamaBank(body.NamaBank); err != nil {
+		return NewUser{}, err
 	}
-
-	if noRek := strings.TrimSpace(body.NoRekening); noRek != "" {
-		if !polaNoRekening.MatchString(noRek) {
-			return NewUser{}, httpx.BadRequest("No. rekening hanya boleh berisi angka", nil)
-		}
-		if len(noRek) > 30 {
-			return NewUser{}, httpx.BadRequest("No. rekening maksimal 30 karakter", nil)
-		}
-		u.NoRekening = &noRek
+	if u.NoRekening, err = cekNoRekening(body.NoRekening); err != nil {
+		return NewUser{}, err
 	}
 
 	return u, nil
+}
+
+func cekNama(s string) (string, error) {
+	nama := strings.TrimSpace(s)
+	if nama == "" {
+		return "", httpx.BadRequest("Nama wajib diisi", nil)
+	}
+	if utf8.RuneCountInString(nama) > 100 {
+		return "", httpx.BadRequest("Nama maksimal 100 karakter", nil)
+	}
+	return nama, nil
+}
+
+func cekNoHp(s string) (*string, error) {
+	noHp := strings.TrimSpace(s)
+	if noHp == "" {
+		return nil, nil
+	}
+	if !polaNoHp.MatchString(noHp) {
+		return nil, httpx.BadRequest("No. HP hanya boleh berisi angka, boleh diawali +", nil)
+	}
+	if len(noHp) > 20 {
+		return nil, httpx.BadRequest("No. HP maksimal 20 karakter", nil)
+	}
+	return &noHp, nil
+}
+
+func cekNamaBank(s string) (*string, error) {
+	namaBank := strings.TrimSpace(s)
+	if namaBank == "" {
+		return nil, nil
+	}
+	if utf8.RuneCountInString(namaBank) > 50 {
+		return nil, httpx.BadRequest("Nama bank maksimal 50 karakter", nil)
+	}
+	return &namaBank, nil
+}
+
+func cekNoRekening(s string) (*string, error) {
+	noRek := strings.TrimSpace(s)
+	if noRek == "" {
+		return nil, nil
+	}
+	if !polaNoRekening.MatchString(noRek) {
+		return nil, httpx.BadRequest("No. rekening hanya boleh berisi angka", nil)
+	}
+	if len(noRek) > 30 {
+		return nil, httpx.BadRequest("No. rekening maksimal 30 karakter", nil)
+	}
+	return &noRek, nil
 }
 
 func (s *Service) GetRingkasan(ctx context.Context) (RingkasanUsers, error) {

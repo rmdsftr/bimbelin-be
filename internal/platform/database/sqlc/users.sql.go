@@ -98,12 +98,40 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (CreateU
 	return i, err
 }
 
-const deleteUser = `-- name: DeleteUser :execrows
-DELETE FROM users WHERE id = $1
+const deleteUser = `-- name: DeleteUser :one
+DELETE FROM users WHERE id = $1 RETURNING foto
 `
 
-func (q *Queries) DeleteUser(ctx context.Context, id uuid.UUID) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteUser, id)
+func (q *Queries) DeleteUser(ctx context.Context, id uuid.UUID) (*string, error) {
+	row := q.db.QueryRow(ctx, deleteUser, id)
+	var foto *string
+	err := row.Scan(&foto)
+	return foto, err
+}
+
+const gantiPassword = `-- name: GantiPassword :execrows
+UPDATE users SET
+    password = $1::varchar,
+    web_session_id = NULL
+WHERE id = $2::uuid
+  AND web_session_id = $3::varchar
+  AND password IS NOT DISTINCT FROM $4::varchar
+`
+
+type GantiPasswordParams struct {
+	PasswordBaru string    `json:"password_baru"`
+	ID           uuid.UUID `json:"id"`
+	Sesi         string    `json:"sesi"`
+	PasswordLama *string   `json:"password_lama"`
+}
+
+func (q *Queries) GantiPassword(ctx context.Context, arg GantiPasswordParams) (int64, error) {
+	result, err := q.db.Exec(ctx, gantiPassword,
+		arg.PasswordBaru,
+		arg.ID,
+		arg.Sesi,
+		arg.PasswordLama,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -211,6 +239,33 @@ func (q *Queries) GetUserIdentityByGoogleID(ctx context.Context, googleID *strin
 	return i, err
 }
 
+const getUserIdentityByID = `-- name: GetUserIdentityByID :one
+SELECT id, nama, password AS password_hash, google_id, role, is_active FROM users WHERE id = $1
+`
+
+type GetUserIdentityByIDRow struct {
+	ID           uuid.UUID `json:"id"`
+	Nama         string    `json:"nama"`
+	PasswordHash *string   `json:"password_hash"`
+	GoogleID     *string   `json:"google_id"`
+	Role         RoleEnum  `json:"role"`
+	IsActive     bool      `json:"is_active"`
+}
+
+func (q *Queries) GetUserIdentityByID(ctx context.Context, id uuid.UUID) (GetUserIdentityByIDRow, error) {
+	row := q.db.QueryRow(ctx, getUserIdentityByID, id)
+	var i GetUserIdentityByIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.Nama,
+		&i.PasswordHash,
+		&i.GoogleID,
+		&i.Role,
+		&i.IsActive,
+	)
+	return i, err
+}
+
 const getUserPayload = `-- name: GetUserPayload :one
 SELECT id AS user_id, web_session_id, role, is_active FROM users WHERE id=$1
 `
@@ -235,15 +290,24 @@ func (q *Queries) GetUserPayload(ctx context.Context, id uuid.UUID) (GetUserPayl
 }
 
 const getUserProfile = `-- name: GetUserProfile :one
-SELECT id, nama, email, role, foto FROM users WHERE id = $1
+SELECT id, nama, email, role, foto, no_hp, nama_bank, no_rekening,
+       (password IS NOT NULL)::boolean AS punya_password,
+       last_login_at, created_at
+FROM users WHERE id = $1
 `
 
 type GetUserProfileRow struct {
-	ID    uuid.UUID `json:"id"`
-	Nama  string    `json:"nama"`
-	Email string    `json:"email"`
-	Role  RoleEnum  `json:"role"`
-	Foto  *string   `json:"foto"`
+	ID            uuid.UUID          `json:"id"`
+	Nama          string             `json:"nama"`
+	Email         string             `json:"email"`
+	Role          RoleEnum           `json:"role"`
+	Foto          *string            `json:"foto"`
+	NoHp          *string            `json:"no_hp"`
+	NamaBank      *string            `json:"nama_bank"`
+	NoRekening    *string            `json:"no_rekening"`
+	PunyaPassword bool               `json:"punya_password"`
+	LastLoginAt   pgtype.Timestamptz `json:"last_login_at"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
 }
 
 func (q *Queries) GetUserProfile(ctx context.Context, id uuid.UUID) (GetUserProfileRow, error) {
@@ -255,6 +319,12 @@ func (q *Queries) GetUserProfile(ctx context.Context, id uuid.UUID) (GetUserProf
 		&i.Email,
 		&i.Role,
 		&i.Foto,
+		&i.NoHp,
+		&i.NamaBank,
+		&i.NoRekening,
+		&i.PunyaPassword,
+		&i.LastLoginAt,
+		&i.CreatedAt,
 	)
 	return i, err
 }
@@ -340,6 +410,17 @@ func (q *Queries) ListUsers(ctx context.Context, arg ListUsersParams) ([]ListUse
 	return items, nil
 }
 
+const lockFotoUser = `-- name: LockFotoUser :one
+SELECT foto FROM users WHERE id = $1 FOR NO KEY UPDATE
+`
+
+func (q *Queries) LockFotoUser(ctx context.Context, id uuid.UUID) (*string, error) {
+	row := q.db.QueryRow(ctx, lockFotoUser, id)
+	var foto *string
+	err := row.Scan(&foto)
+	return foto, err
+}
+
 const lockStatusUser = `-- name: LockStatusUser :one
 SELECT is_active FROM users WHERE id = $1 FOR NO KEY UPDATE
 `
@@ -405,6 +486,59 @@ type SetWebSessionParams struct {
 
 func (q *Queries) SetWebSession(ctx context.Context, arg SetWebSessionParams) error {
 	_, err := q.db.Exec(ctx, setWebSession, arg.WebSessionID, arg.ID)
+	return err
+}
+
+const ubahDataUser = `-- name: UbahDataUser :execrows
+UPDATE users SET
+    nama = CASE WHEN $1::boolean THEN $2::varchar ELSE nama END,
+    no_hp = CASE WHEN $3::boolean THEN $4::varchar ELSE no_hp END,
+    nama_bank = CASE WHEN $5::boolean THEN $6::varchar ELSE nama_bank END,
+    no_rekening = CASE WHEN $7::boolean THEN $8::varchar ELSE no_rekening END
+WHERE id = $9::uuid
+`
+
+type UbahDataUserParams struct {
+	SetNama       bool      `json:"set_nama"`
+	Nama          string    `json:"nama"`
+	SetNoHp       bool      `json:"set_no_hp"`
+	NoHp          *string   `json:"no_hp"`
+	SetNamaBank   bool      `json:"set_nama_bank"`
+	NamaBank      *string   `json:"nama_bank"`
+	SetNoRekening bool      `json:"set_no_rekening"`
+	NoRekening    *string   `json:"no_rekening"`
+	ID            uuid.UUID `json:"id"`
+}
+
+func (q *Queries) UbahDataUser(ctx context.Context, arg UbahDataUserParams) (int64, error) {
+	result, err := q.db.Exec(ctx, ubahDataUser,
+		arg.SetNama,
+		arg.Nama,
+		arg.SetNoHp,
+		arg.NoHp,
+		arg.SetNamaBank,
+		arg.NamaBank,
+		arg.SetNoRekening,
+		arg.NoRekening,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const ubahFotoUser = `-- name: UbahFotoUser :exec
+UPDATE users SET foto = $1::varchar WHERE id = $2::uuid
+`
+
+type UbahFotoUserParams struct {
+	Foto *string   `json:"foto"`
+	ID   uuid.UUID `json:"id"`
+}
+
+func (q *Queries) UbahFotoUser(ctx context.Context, arg UbahFotoUserParams) error {
+	_, err := q.db.Exec(ctx, ubahFotoUser, arg.Foto, arg.ID)
 	return err
 }
 

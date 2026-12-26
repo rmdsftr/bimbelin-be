@@ -11,6 +11,7 @@ import (
 var (
 	ErrAkunNotFound       = errors.New("akun tidak ditemukan")
 	ErrGoogleSudahTertaut = errors.New("akun sudah terhubung dengan akun google lain")
+	ErrPasswordBerubah    = errors.New("password atau sesi sudah berubah")
 )
 
 type LoginEmail struct {
@@ -20,6 +21,19 @@ type LoginEmail struct {
 
 type LoginGoogle struct {
 	IDToken string `json:"id_token"`
+}
+
+type GantiPasswordRequest struct {
+	PasswordLama string `json:"password_lama"`
+	IDToken      string `json:"id_token"`
+	PasswordBaru string `json:"password_baru"`
+}
+
+type GantiPassword struct {
+	ID       uuid.UUID
+	HashLama *string
+	HashBaru string
+	Sesi     string
 }
 
 type Identity struct {

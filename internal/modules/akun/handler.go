@@ -13,6 +13,7 @@ type service interface {
 	LoginByGoogle(ctx context.Context, body LoginGoogle) (LoginResult, error)
 	Refresh(ctx context.Context, refreshToken string) (auth.TokenPair, error)
 	Logout(ctx context.Context, refreshToken string) error
+	GantiPassword(ctx context.Context, p auth.Payload, body GantiPasswordRequest) (bool, error)
 }
 
 type Handler struct {
@@ -94,6 +95,33 @@ func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
 
 	auth.ClearCookies(w)
 	httpx.WriteResponse(w, http.StatusOK, "Logout berhasil", nil)
+}
+
+func (h *Handler) GantiPassword(w http.ResponseWriter, r *http.Request) {
+	p, ok := auth.FromContext(r.Context())
+	if !ok {
+		httpx.WriteError(w, r, httpx.Unauthorized("Kamu belum login", nil))
+		return
+	}
+
+	var req GantiPasswordRequest
+	if err := httpx.BindBody(w, r, &req); err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	sudahPunya, err := h.svc.GantiPassword(r.Context(), p, req)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	pesan := "Password berhasil dibuat, silakan login kembali"
+	if sudahPunya {
+		pesan = "Password berhasil diganti, silakan login kembali"
+	}
+	auth.ClearCookies(w)
+	httpx.WriteResponse(w, http.StatusOK, pesan, nil)
 }
 
 func writeAuthError(w http.ResponseWriter, r *http.Request, err error) {

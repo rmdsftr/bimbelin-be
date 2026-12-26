@@ -4,9 +4,11 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"net/mail"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
@@ -16,7 +18,11 @@ import (
 	"bimbelin/internal/sources/oauth"
 )
 
-const bcryptCost = 12
+const (
+	bcryptCost       = 12
+	minPassword      = 8
+	maksPasswordByte = 72
+)
 
 var dummyHash = sync.OnceValue(func() []byte {
 	h, err := bcrypt.GenerateFromPassword([]byte("bukan-password-siapa-pun"), bcryptCost)
@@ -29,6 +35,8 @@ var dummyHash = sync.OnceValue(func() []byte {
 type repository interface {
 	GetUserbyEmail(ctx context.Context, email string) (Identity, error)
 	GetUserbyGoogleID(ctx context.Context, googleID string) (Identity, error)
+	GetUserbyID(ctx context.Context, id uuid.UUID) (Identity, error)
+	GantiPassword(ctx context.Context, g GantiPassword) error
 	LinkGoogleID(ctx context.Context, id uuid.UUID, googleID string) error
 	SetWebSession(ctx context.Context, id uuid.UUID, sessionID string) error
 	ClearWebSession(ctx context.Context, id uuid.UUID, sessionID string) error
@@ -168,6 +176,93 @@ func (s *Service) buatSesi(ctx context.Context, akun Identity) (LoginResult, err
 		Nama:   akun.Nama,
 		Role:   akun.Role,
 	}, nil
+}
+
+func (s *Service) GantiPassword(ctx context.Context, p auth.Payload, body GantiPasswordRequest) (bool, error) {
+	id, err := uuid.Parse(p.UserID)
+	if err != nil {
+		return false, httpx.Unauthorized("Token tidak valid", err)
+	}
+	if err := cekPasswordBaru(body); err != nil {
+		return false, err
+	}
+
+	akun, err := s.repo.GetUserbyID(ctx, id)
+	if errors.Is(err, ErrAkunNotFound) {
+		return false, httpx.NotFound("Akun tidak ditemukan", err)
+	}
+	if err != nil {
+		return false, err
+	}
+
+	sudahPunya := akun.PasswordHash != nil
+	if sudahPunya {
+		if err := s.cekBukti(ctx, akun, body); err != nil {
+			return false, err
+		}
+		if bcrypt.CompareHashAndPassword([]byte(*akun.PasswordHash), []byte(body.PasswordBaru)) == nil {
+			return false, httpx.BadRequest("Password baru tidak boleh sama dengan password lama", nil)
+		}
+	}
+
+	hash, err := bcrypt.GenerateFromPassword([]byte(body.PasswordBaru), bcryptCost)
+	if err != nil {
+		return false, fmt.Errorf("hash password: %w", err)
+	}
+
+	err = s.repo.GantiPassword(ctx, GantiPassword{
+		ID:       id,
+		HashLama: akun.PasswordHash,
+		HashBaru: string(hash),
+		Sesi:     p.WebSessionID,
+	})
+	if errors.Is(err, ErrPasswordBerubah) {
+		return false, httpx.Conflict("Password gagal diubah, silakan coba lagi", err)
+	}
+	if err != nil {
+		return false, err
+	}
+	return sudahPunya, nil
+}
+
+func cekPasswordBaru(body GantiPasswordRequest) error {
+	if strings.TrimSpace(body.PasswordBaru) == "" {
+		return httpx.BadRequest("Password baru wajib diisi", nil)
+	}
+	if utf8.RuneCountInString(body.PasswordBaru) < minPassword {
+		return httpx.BadRequest(fmt.Sprintf("Password baru minimal %d karakter", minPassword), nil)
+	}
+	if len(body.PasswordBaru) > maksPasswordByte {
+		return httpx.BadRequest("Password baru terlalu panjang", nil)
+	}
+	if body.PasswordLama != "" && strings.TrimSpace(body.IDToken) != "" {
+		return httpx.BadRequest("Kirim password lama atau konfirmasi Google, salah satu saja", nil)
+	}
+	return nil
+}
+
+func (s *Service) cekBukti(ctx context.Context, akun Identity, body GantiPasswordRequest) error {
+	if raw := strings.TrimSpace(body.IDToken); raw != "" {
+		if akun.GoogleID == nil {
+			return httpx.BadRequest("Akunmu belum terhubung ke Google, logout lalu masuk lewat Google dulu", nil)
+		}
+		gu, err := s.google.VerifyIDToken(ctx, raw)
+		if err != nil {
+			return httpx.BadRequest("Konfirmasi Google gagal, coba lagi", err)
+		}
+		if gu.ID != *akun.GoogleID {
+			return httpx.BadRequest("Akun Google tidak sesuai dengan akunmu", nil)
+		}
+		return nil
+	}
+
+	if body.PasswordLama == "" {
+		return httpx.BadRequest("Password lama wajib diisi", nil)
+	}
+	if err := bcrypt.CompareHashAndPassword([]byte(*akun.PasswordHash), []byte(body.PasswordLama)); err != nil {
+		return httpx.BadRequest("Password lama salah", err)
+	}
+	return nil
 }
 
 func (s *Service) Refresh(ctx context.Context, refreshToken string) (auth.TokenPair, error) {

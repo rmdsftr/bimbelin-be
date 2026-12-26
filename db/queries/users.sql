@@ -2,7 +2,10 @@
 SELECT id AS user_id, web_session_id, role, is_active FROM users WHERE id=$1;
 
 -- name: GetUserProfile :one
-SELECT id, nama, email, role, foto FROM users WHERE id = $1;
+SELECT id, nama, email, role, foto, no_hp, nama_bank, no_rekening,
+       (password IS NOT NULL)::boolean AS punya_password,
+       last_login_at, created_at
+FROM users WHERE id = $1;
 
 -- name: GetDetailUser :one
 SELECT id, nama, email, role, foto, no_hp, nama_bank, no_rekening, is_active,
@@ -22,6 +25,17 @@ UPDATE users SET web_session_id = NULL WHERE id = @id AND web_session_id = @web_
 
 -- name: GetUserIdentityByGoogleID :one
 SELECT id, nama, password AS password_hash, google_id, role, is_active FROM users WHERE google_id = @google_id;
+
+-- name: GetUserIdentityByID :one
+SELECT id, nama, password AS password_hash, google_id, role, is_active FROM users WHERE id = $1;
+
+-- name: GantiPassword :execrows
+UPDATE users SET
+    password = @password_baru::varchar,
+    web_session_id = NULL
+WHERE id = @id::uuid
+  AND web_session_id = @sesi::varchar
+  AND password IS NOT DISTINCT FROM sqlc.narg(password_lama)::varchar;
 
 -- name: LinkGoogleID :execrows
 UPDATE users SET google_id = @google_id WHERE id = @id AND google_id IS NULL;
@@ -77,8 +91,22 @@ WHERE id = @id::uuid;
 UPDATE users SET role = @role::role_enum, web_session_id = NULL
 WHERE id = @id::uuid AND role <> @role::role_enum;
 
--- name: DeleteUser :execrows
-DELETE FROM users WHERE id = $1;
+-- name: UbahDataUser :execrows
+UPDATE users SET
+    nama = CASE WHEN @set_nama::boolean THEN @nama::varchar ELSE nama END,
+    no_hp = CASE WHEN @set_no_hp::boolean THEN sqlc.narg(no_hp)::varchar ELSE no_hp END,
+    nama_bank = CASE WHEN @set_nama_bank::boolean THEN sqlc.narg(nama_bank)::varchar ELSE nama_bank END,
+    no_rekening = CASE WHEN @set_no_rekening::boolean THEN sqlc.narg(no_rekening)::varchar ELSE no_rekening END
+WHERE id = @id::uuid;
+
+-- name: LockFotoUser :one
+SELECT foto FROM users WHERE id = $1 FOR NO KEY UPDATE;
+
+-- name: UbahFotoUser :exec
+UPDATE users SET foto = sqlc.narg(foto)::varchar WHERE id = @id::uuid;
+
+-- name: DeleteUser :one
+DELETE FROM users WHERE id = $1 RETURNING foto;
 
 -- name: RingkasanUsers :one
 SELECT

@@ -4,24 +4,31 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"bimbelin/internal/platform/database/sqlc"
 )
 
+const ttlURLFoto = time.Hour
+
 type Repository struct {
-	db *pgxpool.Pool
-	q  *sqlc.Queries
+	db   *pgxpool.Pool
+	q    *sqlc.Queries
+	foto PenyimpananFoto
 }
 
-func NewRepository(db *pgxpool.Pool, q *sqlc.Queries) *Repository {
+func NewRepository(db *pgxpool.Pool, q *sqlc.Queries, foto PenyimpananFoto) *Repository {
 	return &Repository{
-		db: db,
-		q:  q,
+		db:   db,
+		q:    q,
+		foto: foto,
 	}
 }
 
@@ -53,17 +60,32 @@ func (r *Repository) GetProfile(ctx context.Context, id uuid.UUID) (Profile, err
 		return Profile{}, fmt.Errorf("ambil profil user: %w", err)
 	}
 
+	foto, err := r.urlFoto(ctx, row.Foto)
+	if err != nil {
+		return Profile{}, err
+	}
+
 	return Profile{
-		ID:    row.ID,
-		Nama:  row.Nama,
-		Email: row.Email,
-		Role:  string(row.Role),
-		Foto:  row.Foto,
+		ID:            row.ID,
+		Nama:          row.Nama,
+		Email:         row.Email,
+		Role:          string(row.Role),
+		Foto:          foto,
+		NoHp:          row.NoHp,
+		NamaBank:      row.NamaBank,
+		NoRekening:    row.NoRekening,
+		PunyaPassword: row.PunyaPassword,
+		LastLoginAt:   waktuOpsional(row.LastLoginAt),
+		CreatedAt:     row.CreatedAt.Time,
 	}, nil
 }
 
 func (r *Repository) GetDetailUser(ctx context.Context, id uuid.UUID) (DetailUser, error) {
-	row, err := r.q.GetDetailUser(ctx, id)
+	return r.bacaDetailUser(ctx, r.q, id)
+}
+
+func (r *Repository) bacaDetailUser(ctx context.Context, q *sqlc.Queries, id uuid.UUID) (DetailUser, error) {
+	row, err := q.GetDetailUser(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return DetailUser{}, ErrUserNotFound
 	}
@@ -71,26 +93,127 @@ func (r *Repository) GetDetailUser(ctx context.Context, id uuid.UUID) (DetailUse
 		return DetailUser{}, fmt.Errorf("ambil detail akun: %w", err)
 	}
 
-	return toDetailUserDomain(row), nil
+	d := toDetailUserDomain(row)
+	if d.Foto, err = r.urlFoto(ctx, row.Foto); err != nil {
+		return DetailUser{}, err
+	}
+	return d, nil
+}
+
+func (r *Repository) urlFoto(ctx context.Context, key *string) (*string, error) {
+	if key == nil {
+		return nil, nil
+	}
+	url, err := r.foto.URLSementara(ctx, *key, ttlURLFoto)
+	if err != nil {
+		return nil, fmt.Errorf("buat url foto profil: %w", err)
+	}
+	return &url, nil
+}
+
+func (r *Repository) hapusFoto(ctx context.Context, key string) {
+	ctx = context.WithoutCancel(ctx)
+	if err := r.foto.Hapus(ctx, key); err != nil {
+		slog.ErrorContext(ctx, "hapus foto profil gagal", slog.String("key", key), slog.Any("error", err))
+	}
+}
+
+func (r *Repository) UbahDataUser(ctx context.Context, u UbahDataUser) (DetailUser, error) {
+	rows, err := r.q.UbahDataUser(ctx, sqlc.UbahDataUserParams{
+		SetNama:       u.SetNama,
+		Nama:          u.Nama,
+		SetNoHp:       u.SetNoHp,
+		NoHp:          u.NoHp,
+		SetNamaBank:   u.SetNamaBank,
+		NamaBank:      u.NamaBank,
+		SetNoRekening: u.SetNoRekening,
+		NoRekening:    u.NoRekening,
+		ID:            u.ID,
+	})
+	if err != nil {
+		return DetailUser{}, fmt.Errorf("ubah data akun: %w", err)
+	}
+	if rows == 0 {
+		return DetailUser{}, ErrUserNotFound
+	}
+	return r.bacaDetailUser(ctx, r.q, u.ID)
+}
+
+func (r *Repository) UbahFotoUser(ctx context.Context, id uuid.UUID, foto FotoBaru) (DetailUser, error) {
+	if err := r.foto.Upload(ctx, foto.Key, foto.Isi, foto.Ukuran, foto.ContentType); err != nil {
+		r.hapusFoto(ctx, foto.Key)
+		return DetailUser{}, fmt.Errorf("upload foto profil: %w", err)
+	}
+
+	d, lama, err := r.simpanFotoUser(ctx, id, &foto.Key)
+	if err != nil {
+		r.hapusFoto(ctx, foto.Key)
+		return DetailUser{}, err
+	}
+
+	if lama != nil {
+		r.hapusFoto(ctx, *lama)
+	}
+	return d, nil
+}
+
+func (r *Repository) HapusFotoUser(ctx context.Context, id uuid.UUID) (DetailUser, error) {
+	d, lama, err := r.simpanFotoUser(ctx, id, nil)
+	if err != nil {
+		return DetailUser{}, err
+	}
+
+	r.hapusFoto(ctx, *lama)
+	return d, nil
+}
+
+func (r *Repository) simpanFotoUser(ctx context.Context, id uuid.UUID, key *string) (DetailUser, *string, error) {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return DetailUser{}, nil, fmt.Errorf("mulai transaksi ubah foto profil: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	q := r.q.WithTx(tx)
+
+	lama, err := q.LockFotoUser(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return DetailUser{}, nil, ErrUserNotFound
+	}
+	if err != nil {
+		return DetailUser{}, nil, fmt.Errorf("kunci foto profil: %w", err)
+	}
+	if key == nil && lama == nil {
+		return DetailUser{}, nil, ErrFotoBelumAda
+	}
+
+	if err := q.UbahFotoUser(ctx, sqlc.UbahFotoUserParams{Foto: key, ID: id}); err != nil {
+		return DetailUser{}, nil, fmt.Errorf("simpan foto profil: %w", err)
+	}
+
+	d, err := r.bacaDetailUser(ctx, q, id)
+	if err != nil {
+		return DetailUser{}, nil, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return DetailUser{}, nil, fmt.Errorf("commit ubah foto profil: %w", err)
+	}
+	return d, lama, nil
 }
 
 func (r *Repository) UbahRoleUser(ctx context.Context, id uuid.UUID, role string) (DetailUser, error) {
 	if err := r.q.UbahRoleUser(ctx, sqlc.UbahRoleUserParams{Role: sqlc.RoleEnum(role), ID: id}); err != nil {
 		return DetailUser{}, fmt.Errorf("ubah role akun: %w", err)
 	}
-
-	row, err := r.q.GetDetailUser(ctx, id)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return DetailUser{}, ErrUserNotFound
-	}
-	if err != nil {
-		return DetailUser{}, fmt.Errorf("ambil detail akun: %w", err)
-	}
-	return toDetailUserDomain(row), nil
+	return r.bacaDetailUser(ctx, r.q, id)
 }
 
 func (r *Repository) DeleteUser(ctx context.Context, id uuid.UUID) error {
-	rows, err := r.q.DeleteUser(ctx, id)
+	foto, err := r.q.DeleteUser(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrUserNotFound
+	}
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23503" {
 		return ErrAkunDipakai
@@ -98,33 +221,36 @@ func (r *Repository) DeleteUser(ctx context.Context, id uuid.UUID) error {
 	if err != nil {
 		return fmt.Errorf("hapus akun: %w", err)
 	}
-	if rows == 0 {
-		return ErrUserNotFound
+
+	if foto != nil {
+		r.hapusFoto(ctx, *foto)
 	}
 	return nil
 }
 
 func toDetailUserDomain(row sqlc.GetDetailUserRow) DetailUser {
-	d := DetailUser{
+	return DetailUser{
 		ID:              row.ID,
 		Nama:            row.Nama,
 		Email:           row.Email,
 		Role:            string(row.Role),
-		Foto:            row.Foto,
 		NoHp:            row.NoHp,
 		NamaBank:        row.NamaBank,
 		NoRekening:      row.NoRekening,
 		IsActive:        row.IsActive,
 		PunyaPassword:   row.PunyaPassword,
 		GoogleTerhubung: row.GoogleTerhubung,
+		LastLoginAt:     waktuOpsional(row.LastLoginAt),
 		CreatedAt:       row.CreatedAt.Time,
 		UpdatedAt:       row.UpdatedAt.Time,
 	}
-	if row.LastLoginAt.Valid {
-		t := row.LastLoginAt.Time
-		d.LastLoginAt = &t
+}
+
+func waktuOpsional(t pgtype.Timestamptz) *time.Time {
+	if !t.Valid {
+		return nil
 	}
-	return d
+	return &t.Time
 }
 
 func (r *Repository) UbahStatusUser(ctx context.Context, id uuid.UUID, aktif bool) (DetailUser, error) {
@@ -163,15 +289,15 @@ func (r *Repository) UbahStatusUser(ctx context.Context, id uuid.UUID, aktif boo
 		}
 	}
 
-	row, err := q.GetDetailUser(ctx, id)
+	d, err := r.bacaDetailUser(ctx, q, id)
 	if err != nil {
-		return DetailUser{}, fmt.Errorf("ambil detail akun: %w", err)
+		return DetailUser{}, err
 	}
 
 	if err := tx.Commit(ctx); err != nil {
 		return DetailUser{}, fmt.Errorf("commit ubah status akun: %w", err)
 	}
-	return toDetailUserDomain(row), nil
+	return d, nil
 }
 
 func (r *Repository) GetListUsers(ctx context.Context, f UserFilter) ([]User, error) {
@@ -188,12 +314,16 @@ func (r *Repository) GetListUsers(ctx context.Context, f UserFilter) ([]User, er
 
 	data := make([]User, 0, len(users))
 	for _, u := range users {
+		foto, err := r.urlFoto(ctx, u.Foto)
+		if err != nil {
+			return nil, err
+		}
 		data = append(data, User{
 			ID:       u.ID,
 			Nama:     u.Nama,
 			Email:    u.Email,
 			Role:     string(u.Role),
-			Foto:     u.Foto,
+			Foto:     foto,
 			IsActive: u.IsActive,
 		})
 	}

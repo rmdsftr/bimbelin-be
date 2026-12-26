@@ -1,12 +1,16 @@
 package users
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"io"
+	"mime/multipart"
 	"time"
 
 	"github.com/google/uuid"
 
+	"bimbelin/internal/platform/optional"
 	"bimbelin/internal/platform/pagination"
 )
 
@@ -14,7 +18,14 @@ var (
 	ErrUserNotFound        = errors.New("user tidak ditemukan")
 	ErrEmailSudahTerdaftar = errors.New("email sudah terdaftar")
 	ErrAkunDipakai         = errors.New("akun sudah punya riwayat")
+	ErrFotoBelumAda        = errors.New("foto profil belum ada")
 )
+
+type PenyimpananFoto interface {
+	Upload(ctx context.Context, key string, body io.Reader, size int64, contentType string) error
+	Hapus(ctx context.Context, key string) error
+	URLSementara(ctx context.Context, key string, ttl time.Duration) (string, error)
+}
 
 type AkunMasihTerjadwal struct {
 	NamaMapel string
@@ -32,11 +43,17 @@ type Session struct {
 }
 
 type Profile struct {
-	ID    uuid.UUID
-	Nama  string
-	Email string
-	Role  string
-	Foto  *string
+	ID            uuid.UUID
+	Nama          string
+	Email         string
+	Role          string
+	Foto          *string
+	NoHp          *string
+	NamaBank      *string
+	NoRekening    *string
+	PunyaPassword bool
+	LastLoginAt   *time.Time
+	CreatedAt     time.Time
 }
 
 type User struct {
@@ -112,6 +129,36 @@ type UbahStatusUserRequest struct {
 
 type UbahRoleUserRequest struct {
 	Role string `json:"role"`
+}
+
+type UbahDataUserRequest struct {
+	Nama       optional.Value[string] `json:"nama"`
+	NoHp       optional.Value[string] `json:"no_hp"`
+	NamaBank   optional.Value[string] `json:"nama_bank"`
+	NoRekening optional.Value[string] `json:"no_rekening"`
+}
+
+type UbahDataUser struct {
+	ID            uuid.UUID
+	SetNama       bool
+	Nama          string
+	SetNoHp       bool
+	NoHp          *string
+	SetNamaBank   bool
+	NamaBank      *string
+	SetNoRekening bool
+	NoRekening    *string
+}
+
+type UbahFotoUserInput struct {
+	Foto []*multipart.FileHeader
+}
+
+type FotoBaru struct {
+	Key         string
+	Isi         io.Reader
+	Ukuran      int64
+	ContentType string
 }
 
 type detailUserResponse struct {
