@@ -16,4 +16,7 @@ func siswaRoutes(mux *http.ServeMux, g guards, h *siswa.Handler) {
 	mux.Handle("GET /siswa/sekolah", g.owner(h.ListSekolah))
 	mux.Handle("GET /siswa/ringkasan", g.login(h.RingkasanSiswa))
 	mux.Handle("GET /siswa/{id}", g.login(h.DetailSiswa))
+	mux.Handle("PATCH /siswa/{id}", g.owner(h.UpdateSiswa))
+	mux.Handle("PATCH /siswa/status/{id}", g.owner(h.UbahStatusSiswa))
+	mux.Handle("DELETE /siswa/{id}", g.owner(h.DeleteSiswa))
 }

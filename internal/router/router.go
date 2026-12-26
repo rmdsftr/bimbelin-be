@@ -7,6 +7,7 @@ import (
 
 	"bimbelin/internal/modules/akun"
 	"bimbelin/internal/modules/honor"
+	"bimbelin/internal/modules/laporan"
 	"bimbelin/internal/modules/master"
 	"bimbelin/internal/modules/penilaian"
 	"bimbelin/internal/modules/pertemuan"
@@ -21,6 +22,7 @@ import (
 	"bimbelin/internal/platform/middleware/logger"
 	"bimbelin/internal/platform/middleware/recovery"
 	"bimbelin/internal/platform/middleware/requestid"
+	"bimbelin/internal/sources/ai"
 	"bimbelin/internal/sources/oauth"
 	"bimbelin/internal/sources/storage"
 )
@@ -40,6 +42,7 @@ func New(db *pgxpool.Pool, cfg config.Config) http.Handler {
 	penilaianSvc := penilaian.NewService(penilaian.NewRepository(db, q))
 	tagihanSvc := tagihan.NewService(tagihan.NewRepository(db, q))
 	honorSvc := honor.NewService(honor.NewRepository(db, q))
+	laporanSvc := laporan.NewService(laporan.NewRepository(db, q), ai.NewGemini(cfg.AI))
 
 	g := newGuards(auth.New(tokens, userSvc))
 
@@ -55,6 +58,7 @@ func New(db *pgxpool.Pool, cfg config.Config) http.Handler {
 	penilaianRoutes(mux, g, penilaian.NewHandler(penilaianSvc))
 	tagihanRoutes(mux, g, tagihan.NewHandler(tagihanSvc))
 	honorRoutes(mux, g, honor.NewHandler(honorSvc))
+	laporanRoutes(mux, g, laporan.NewHandler(laporanSvc))
 
 	var handler http.Handler = mux
 	handler = recovery.New(handler)

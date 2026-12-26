@@ -7,13 +7,14 @@ import (
 type ErrStatus string
 
 const (
-	ErrNotFound       ErrStatus = "NOT_FOUND"
-	ErrBadRequest     ErrStatus = "BAD_REQUEST"
-	ErrUnauthorized   ErrStatus = "UNAUTHORIZED"
-	ErrTokenExpired   ErrStatus = "TOKEN_EXPIRED"
-	ErrForbidden      ErrStatus = "FORBIDDEN"
-	ErrConflict       ErrStatus = "CONFLICT"
-	ErrInternalServer ErrStatus = "INTERNAL_SERVER_ERROR"
+	ErrNotFound           ErrStatus = "NOT_FOUND"
+	ErrBadRequest         ErrStatus = "BAD_REQUEST"
+	ErrUnauthorized       ErrStatus = "UNAUTHORIZED"
+	ErrTokenExpired       ErrStatus = "TOKEN_EXPIRED"
+	ErrForbidden          ErrStatus = "FORBIDDEN"
+	ErrConflict           ErrStatus = "CONFLICT"
+	ErrInternalServer     ErrStatus = "INTERNAL_SERVER_ERROR"
+	ErrServiceUnavailable ErrStatus = "SERVICE_UNAVAILABLE"
 )
 
 const MsgInternalServer = "Terjadi kesalahan pada server"
@@ -60,6 +61,8 @@ func (ae *AppError) Code() int {
 		return http.StatusForbidden
 	case ErrConflict:
 		return http.StatusConflict
+	case ErrServiceUnavailable:
+		return http.StatusServiceUnavailable
 	default:
 		return http.StatusInternalServerError
 	}
@@ -115,6 +118,14 @@ func Forbidden(reason string) *AppError {
 func Conflict(reason string, cause error) *AppError {
 	return &AppError{
 		Status: ErrConflict,
+		Reason: reason,
+		Cause:  cause,
+	}
+}
+
+func ServiceUnavailable(reason string, cause error) *AppError {
+	return &AppError{
+		Status: ErrServiceUnavailable,
 		Reason: reason,
 		Cause:  cause,
 	}

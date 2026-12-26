@@ -537,6 +537,17 @@ func pembuatDari(id *uuid.UUID, nama *string) *Pembuat {
 	return &Pembuat{UserID: *id, Nama: *nama}
 }
 
+func (r *Repository) CekTutor(ctx context.Context, id uuid.UUID) error {
+	_, err := r.q.GetTutorUntukHonor(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrTutorTidakDitemukan
+	}
+	if err != nil {
+		return fmt.Errorf("cek tutor honor: %w", err)
+	}
+	return nil
+}
+
 func (r *Repository) GetListHonor(ctx context.Context, f HonorFilter) ([]HonorListItem, int64, error) {
 	dari := tanggalOpsional(f.TanggalDari)
 	sampai := tanggalOpsional(f.TanggalSampai)
@@ -546,6 +557,7 @@ func (r *Repository) GetListHonor(ctx context.Context, f HonorFilter) ([]HonorLi
 		TanggalSampai:    sampai,
 		Status:           f.Status,
 		StatusPembayaran: f.StatusPembayaran,
+		TutorID:          f.TutorID,
 		Search:           f.Search,
 		UrutanAsc:        f.UrutanAsc,
 		Lim:              f.Paging.Limit(),
@@ -560,6 +572,7 @@ func (r *Repository) GetListHonor(ctx context.Context, f HonorFilter) ([]HonorLi
 		TanggalSampai:    sampai,
 		Status:           f.Status,
 		StatusPembayaran: f.StatusPembayaran,
+		TutorID:          f.TutorID,
 		Search:           f.Search,
 	})
 	if err != nil {

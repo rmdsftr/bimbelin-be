@@ -41,6 +41,38 @@ func (q *Queries) CariKomponenBelumDibuat(ctx context.Context, pertemuanID uuid.
 	return i, err
 }
 
+const countPertemuanPenilaianSiswa = `-- name: CountPertemuanPenilaianSiswa :one
+SELECT COUNT(*)
+FROM pertemuan_siswa ps
+JOIN pertemuan p ON p.id = ps.pertemuan_id
+WHERE ps.siswa_id = $1::uuid
+  AND ps.is_hadir
+  AND p.status = 'selesai'
+  AND EXISTS (SELECT 1 FROM penilaian pn WHERE pn.pertemuan_siswa_id = ps.id AND pn.status = 'final')
+  AND ($2::bigint IS NULL OR p.mapel_id = $2::bigint)
+  AND ($3::date IS NULL OR p.tanggal >= $3::date)
+  AND ($4::date IS NULL OR p.tanggal <= $4::date)
+`
+
+type CountPertemuanPenilaianSiswaParams struct {
+	SiswaID       uuid.UUID   `json:"siswa_id"`
+	MapelID       *int64      `json:"mapel_id"`
+	TanggalDari   pgtype.Date `json:"tanggal_dari"`
+	TanggalSampai pgtype.Date `json:"tanggal_sampai"`
+}
+
+func (q *Queries) CountPertemuanPenilaianSiswa(ctx context.Context, arg CountPertemuanPenilaianSiswaParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countPertemuanPenilaianSiswa,
+		arg.SiswaID,
+		arg.MapelID,
+		arg.TanggalDari,
+		arg.TanggalSampai,
+	)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createKomponenPenilaian = `-- name: CreateKomponenPenilaian :exec
 INSERT INTO komponen_penilaian (id, penilaian_id, urutan, materi_id, komponen)
 SELECT u.id, $1::uuid, u.urutan, u.materi_id, u.komponen
@@ -260,6 +292,105 @@ func (q *Queries) IsiKomponenPenilaian(ctx context.Context, arg IsiKomponenPenil
 	return result.RowsAffected(), nil
 }
 
+const listHasilPenilaianSiswa = `-- name: ListHasilPenilaianSiswa :many
+SELECT pn.id, pn.pertemuan_siswa_id, pn.tutor_id, u.nama, pn.catatan_tutor, pn.created_at, pn.updated_at
+FROM penilaian pn
+JOIN users u ON u.id = pn.tutor_id
+WHERE pn.pertemuan_siswa_id = ANY($1::uuid[])
+  AND pn.status = 'final'
+ORDER BY pn.pertemuan_siswa_id, LOWER(u.nama), pn.id
+`
+
+type ListHasilPenilaianSiswaRow struct {
+	ID               uuid.UUID          `json:"id"`
+	PertemuanSiswaID uuid.UUID          `json:"pertemuan_siswa_id"`
+	TutorID          uuid.UUID          `json:"tutor_id"`
+	Nama             string             `json:"nama"`
+	CatatanTutor     *string            `json:"catatan_tutor"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+}
+
+func (q *Queries) ListHasilPenilaianSiswa(ctx context.Context, pertemuanSiswaIds []uuid.UUID) ([]ListHasilPenilaianSiswaRow, error) {
+	rows, err := q.db.Query(ctx, listHasilPenilaianSiswa, pertemuanSiswaIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListHasilPenilaianSiswaRow{}
+	for rows.Next() {
+		var i ListHasilPenilaianSiswaRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.PertemuanSiswaID,
+			&i.TutorID,
+			&i.Nama,
+			&i.CatatanTutor,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listKomponenHasilPenilaianSiswa = `-- name: ListKomponenHasilPenilaianSiswa :many
+SELECT kp.id, kp.penilaian_id, kp.urutan, kp.materi_id, mt.topik, kp.komponen, kp.capaian_siswa, kp.nilai
+FROM komponen_penilaian kp
+JOIN materi mt ON mt.id = kp.materi_id
+JOIN penilaian pn ON pn.id = kp.penilaian_id
+JOIN pertemuan_siswa ps ON ps.id = pn.pertemuan_siswa_id
+LEFT JOIN pertemuan_materi pm ON pm.pertemuan_id = ps.pertemuan_id AND pm.materi_id = kp.materi_id
+WHERE pn.pertemuan_siswa_id = ANY($1::uuid[])
+  AND pn.status = 'final'
+ORDER BY kp.penilaian_id, pm.urutan NULLS LAST, kp.materi_id, kp.urutan
+`
+
+type ListKomponenHasilPenilaianSiswaRow struct {
+	ID           uuid.UUID `json:"id"`
+	PenilaianID  uuid.UUID `json:"penilaian_id"`
+	Urutan       int16     `json:"urutan"`
+	MateriID     int64     `json:"materi_id"`
+	Topik        string    `json:"topik"`
+	Komponen     string    `json:"komponen"`
+	CapaianSiswa *string   `json:"capaian_siswa"`
+	Nilai        *int16    `json:"nilai"`
+}
+
+func (q *Queries) ListKomponenHasilPenilaianSiswa(ctx context.Context, pertemuanSiswaIds []uuid.UUID) ([]ListKomponenHasilPenilaianSiswaRow, error) {
+	rows, err := q.db.Query(ctx, listKomponenHasilPenilaianSiswa, pertemuanSiswaIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListKomponenHasilPenilaianSiswaRow{}
+	for rows.Next() {
+		var i ListKomponenHasilPenilaianSiswaRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.PenilaianID,
+			&i.Urutan,
+			&i.MateriID,
+			&i.Topik,
+			&i.Komponen,
+			&i.CapaianSiswa,
+			&i.Nilai,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listKomponenIDPenilaian = `-- name: ListKomponenIDPenilaian :many
 SELECT id FROM komponen_penilaian WHERE penilaian_id = $1
 `
@@ -470,6 +601,86 @@ func (q *Queries) ListPenilaianPertemuan(ctx context.Context, arg ListPenilaianP
 	return items, nil
 }
 
+const listPertemuanPenilaianSiswa = `-- name: ListPertemuanPenilaianSiswa :many
+SELECT ps.id, p.id AS pertemuan_id, p.tanggal, p.jam_mulai, p.durasi_menit, p.mapel_id, m.nama_mapel,
+       EXISTS (SELECT 1 FROM laporan_pertemuan lp WHERE lp.pertemuan_siswa_id = ps.id) AS sudah_dilaporkan
+FROM pertemuan_siswa ps
+JOIN pertemuan p ON p.id = ps.pertemuan_id
+JOIN mapel m ON m.id = p.mapel_id
+WHERE ps.siswa_id = $1::uuid
+  AND ps.is_hadir
+  AND p.status = 'selesai'
+  AND EXISTS (SELECT 1 FROM penilaian pn WHERE pn.pertemuan_siswa_id = ps.id AND pn.status = 'final')
+  AND ($2::bigint IS NULL OR p.mapel_id = $2::bigint)
+  AND ($3::date IS NULL OR p.tanggal >= $3::date)
+  AND ($4::date IS NULL OR p.tanggal <= $4::date)
+ORDER BY
+    CASE WHEN $5::boolean THEN p.tanggal END ASC,
+    CASE WHEN $5::boolean THEN p.jam_mulai END ASC,
+    CASE WHEN NOT $5::boolean THEN p.tanggal END DESC,
+    CASE WHEN NOT $5::boolean THEN p.jam_mulai END DESC,
+    ps.id
+LIMIT $7 OFFSET $6
+`
+
+type ListPertemuanPenilaianSiswaParams struct {
+	SiswaID       uuid.UUID   `json:"siswa_id"`
+	MapelID       *int64      `json:"mapel_id"`
+	TanggalDari   pgtype.Date `json:"tanggal_dari"`
+	TanggalSampai pgtype.Date `json:"tanggal_sampai"`
+	UrutanAsc     bool        `json:"urutan_asc"`
+	Off           int32       `json:"off"`
+	Lim           int32       `json:"lim"`
+}
+
+type ListPertemuanPenilaianSiswaRow struct {
+	ID              uuid.UUID   `json:"id"`
+	PertemuanID     uuid.UUID   `json:"pertemuan_id"`
+	Tanggal         pgtype.Date `json:"tanggal"`
+	JamMulai        pgtype.Time `json:"jam_mulai"`
+	DurasiMenit     int16       `json:"durasi_menit"`
+	MapelID         int64       `json:"mapel_id"`
+	NamaMapel       string      `json:"nama_mapel"`
+	SudahDilaporkan bool        `json:"sudah_dilaporkan"`
+}
+
+func (q *Queries) ListPertemuanPenilaianSiswa(ctx context.Context, arg ListPertemuanPenilaianSiswaParams) ([]ListPertemuanPenilaianSiswaRow, error) {
+	rows, err := q.db.Query(ctx, listPertemuanPenilaianSiswa,
+		arg.SiswaID,
+		arg.MapelID,
+		arg.TanggalDari,
+		arg.TanggalSampai,
+		arg.UrutanAsc,
+		arg.Off,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPertemuanPenilaianSiswaRow{}
+	for rows.Next() {
+		var i ListPertemuanPenilaianSiswaRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.PertemuanID,
+			&i.Tanggal,
+			&i.JamMulai,
+			&i.DurasiMenit,
+			&i.MapelID,
+			&i.NamaMapel,
+			&i.SudahDilaporkan,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSiswaPenilaianPertemuan = `-- name: ListSiswaPenilaianPertemuan :many
 SELECT ps.id, ps.siswa_id, s.nama_siswa, ps.is_hadir
 FROM pertemuan_siswa ps
@@ -653,6 +864,17 @@ type SimpanCatatanPenilaianParams struct {
 func (q *Queries) SimpanCatatanPenilaian(ctx context.Context, arg SimpanCatatanPenilaianParams) error {
 	_, err := q.db.Exec(ctx, simpanCatatanPenilaian, arg.CatatanTutor, arg.ID)
 	return err
+}
+
+const siswaAdaUntukPenilaian = `-- name: SiswaAdaUntukPenilaian :one
+SELECT EXISTS (SELECT 1 FROM siswa WHERE id = $1)
+`
+
+func (q *Queries) SiswaAdaUntukPenilaian(ctx context.Context, id uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, siswaAdaUntukPenilaian, id)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const tandaiAbsensiPertemuan = `-- name: TandaiAbsensiPertemuan :exec

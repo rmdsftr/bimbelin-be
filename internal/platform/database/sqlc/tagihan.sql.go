@@ -59,9 +59,10 @@ WHERE ($1::date IS NULL OR t.tanggal >= $1::date)
   AND ($2::date IS NULL OR t.tanggal <= $2::date)
   AND ($3::text[] IS NULL OR t.status::text = ANY($3::text[]))
   AND ($4::text[] IS NULL OR v.status_pembayaran = ANY($4::text[]))
-  AND ($5::text IS NULL
-    OR s.nama_siswa ILIKE '%' || $5::text || '%'
-    OR t.nomor ILIKE '%' || $5::text || '%')
+  AND ($5::uuid IS NULL OR t.siswa_id = $5::uuid)
+  AND ($6::text IS NULL
+    OR s.nama_siswa ILIKE '%' || $6::text || '%'
+    OR t.nomor ILIKE '%' || $6::text || '%')
 `
 
 type CountTagihanParams struct {
@@ -69,6 +70,7 @@ type CountTagihanParams struct {
 	TanggalSampai    pgtype.Date `json:"tanggal_sampai"`
 	Status           []string    `json:"status"`
 	StatusPembayaran []string    `json:"status_pembayaran"`
+	SiswaID          *uuid.UUID  `json:"siswa_id"`
 	Search           *string     `json:"search"`
 }
 
@@ -78,6 +80,7 @@ func (q *Queries) CountTagihan(ctx context.Context, arg CountTagihanParams) (int
 		arg.TanggalSampai,
 		arg.Status,
 		arg.StatusPembayaran,
+		arg.SiswaID,
 		arg.Search,
 	)
 	var count int64
@@ -526,16 +529,17 @@ WHERE ($1::date IS NULL OR t.tanggal >= $1::date)
   AND ($2::date IS NULL OR t.tanggal <= $2::date)
   AND ($3::text[] IS NULL OR t.status::text = ANY($3::text[]))
   AND ($4::text[] IS NULL OR v.status_pembayaran = ANY($4::text[]))
-  AND ($5::text IS NULL
-    OR s.nama_siswa ILIKE '%' || $5::text || '%'
-    OR t.nomor ILIKE '%' || $5::text || '%')
+  AND ($5::uuid IS NULL OR t.siswa_id = $5::uuid)
+  AND ($6::text IS NULL
+    OR s.nama_siswa ILIKE '%' || $6::text || '%'
+    OR t.nomor ILIKE '%' || $6::text || '%')
 ORDER BY
-    CASE WHEN $6::boolean THEN t.tanggal END ASC,
-    CASE WHEN $6::boolean THEN t.created_at END ASC,
-    CASE WHEN NOT $6::boolean THEN t.tanggal END DESC,
-    CASE WHEN NOT $6::boolean THEN t.created_at END DESC,
+    CASE WHEN $7::boolean THEN t.tanggal END ASC,
+    CASE WHEN $7::boolean THEN t.created_at END ASC,
+    CASE WHEN NOT $7::boolean THEN t.tanggal END DESC,
+    CASE WHEN NOT $7::boolean THEN t.created_at END DESC,
     t.id
-LIMIT $8 OFFSET $7
+LIMIT $9 OFFSET $8
 `
 
 type ListTagihanParams struct {
@@ -543,6 +547,7 @@ type ListTagihanParams struct {
 	TanggalSampai    pgtype.Date `json:"tanggal_sampai"`
 	Status           []string    `json:"status"`
 	StatusPembayaran []string    `json:"status_pembayaran"`
+	SiswaID          *uuid.UUID  `json:"siswa_id"`
 	Search           *string     `json:"search"`
 	UrutanAsc        bool        `json:"urutan_asc"`
 	Off              int32       `json:"off"`
@@ -572,6 +577,7 @@ func (q *Queries) ListTagihan(ctx context.Context, arg ListTagihanParams) ([]Lis
 		arg.TanggalSampai,
 		arg.Status,
 		arg.StatusPembayaran,
+		arg.SiswaID,
 		arg.Search,
 		arg.UrutanAsc,
 		arg.Off,

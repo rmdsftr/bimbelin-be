@@ -191,17 +191,21 @@ type KomponenPenilaian struct {
 	MateriID     int64     `json:"materi_id"`
 }
 
+type LaporanPertemuan struct {
+	LaporanID        uuid.UUID `json:"laporan_id"`
+	PertemuanSiswaID uuid.UUID `json:"pertemuan_siswa_id"`
+}
+
 type LaporanSiswa struct {
-	ID              uuid.UUID          `json:"id"`
-	SiswaID         uuid.UUID          `json:"siswa_id"`
-	MapelID         int64              `json:"mapel_id"`
-	PeriodeMulai    pgtype.Date        `json:"periode_mulai"`
-	PeriodeSelesai  pgtype.Date        `json:"periode_selesai"`
-	Narasi          string             `json:"narasi"`
-	Status          StatusDokumenEnum  `json:"status"`
-	CreatedAt       pgtype.Timestamptz `json:"created_at"`
-	LastGeneratedAt pgtype.Timestamptz `json:"last_generated_at"`
-	CreatedBy       *uuid.UUID         `json:"created_by"`
+	ID             uuid.UUID          `json:"id"`
+	SiswaID        uuid.UUID          `json:"siswa_id"`
+	MapelID        int64              `json:"mapel_id"`
+	PeriodeMulai   pgtype.Date        `json:"periode_mulai"`
+	PeriodeSelesai pgtype.Date        `json:"periode_selesai"`
+	Narasi         string             `json:"narasi"`
+	Status         StatusDokumenEnum  `json:"status"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	CreatedBy      *uuid.UUID         `json:"created_by"`
 }
 
 type Mapel struct {

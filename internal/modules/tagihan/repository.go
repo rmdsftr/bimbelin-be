@@ -539,6 +539,17 @@ func pembuatDari(id *uuid.UUID, nama *string) *Pembuat {
 	return &Pembuat{UserID: *id, Nama: *nama}
 }
 
+func (r *Repository) CekSiswa(ctx context.Context, id uuid.UUID) error {
+	_, err := r.q.GetSiswaUntukTagihan(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrSiswaTidakDitemukan
+	}
+	if err != nil {
+		return fmt.Errorf("cek siswa tagihan: %w", err)
+	}
+	return nil
+}
+
 func (r *Repository) GetListTagihan(ctx context.Context, f TagihanFilter) ([]TagihanListItem, int64, error) {
 	dari := tanggalOpsional(f.TanggalDari)
 	sampai := tanggalOpsional(f.TanggalSampai)
@@ -548,6 +559,7 @@ func (r *Repository) GetListTagihan(ctx context.Context, f TagihanFilter) ([]Tag
 		TanggalSampai:    sampai,
 		Status:           f.Status,
 		StatusPembayaran: f.StatusPembayaran,
+		SiswaID:          f.SiswaID,
 		Search:           f.Search,
 		UrutanAsc:        f.UrutanAsc,
 		Lim:              f.Paging.Limit(),
@@ -562,6 +574,7 @@ func (r *Repository) GetListTagihan(ctx context.Context, f TagihanFilter) ([]Tag
 		TanggalSampai:    sampai,
 		Status:           f.Status,
 		StatusPembayaran: f.StatusPembayaran,
+		SiswaID:          f.SiswaID,
 		Search:           f.Search,
 	})
 	if err != nil {

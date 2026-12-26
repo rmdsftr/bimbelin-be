@@ -182,3 +182,58 @@ WHERE ps.id = $1;
 
 -- name: TandaiAbsensiPertemuan :exec
 UPDATE pertemuan SET absensi_at = now() WHERE id = $1;
+
+-- name: SiswaAdaUntukPenilaian :one
+SELECT EXISTS (SELECT 1 FROM siswa WHERE id = $1);
+
+-- name: ListPertemuanPenilaianSiswa :many
+SELECT ps.id, p.id AS pertemuan_id, p.tanggal, p.jam_mulai, p.durasi_menit, p.mapel_id, m.nama_mapel,
+       EXISTS (SELECT 1 FROM laporan_pertemuan lp WHERE lp.pertemuan_siswa_id = ps.id) AS sudah_dilaporkan
+FROM pertemuan_siswa ps
+JOIN pertemuan p ON p.id = ps.pertemuan_id
+JOIN mapel m ON m.id = p.mapel_id
+WHERE ps.siswa_id = @siswa_id::uuid
+  AND ps.is_hadir
+  AND p.status = 'selesai'
+  AND EXISTS (SELECT 1 FROM penilaian pn WHERE pn.pertemuan_siswa_id = ps.id AND pn.status = 'final')
+  AND (sqlc.narg(mapel_id)::bigint IS NULL OR p.mapel_id = sqlc.narg(mapel_id)::bigint)
+  AND (sqlc.narg(tanggal_dari)::date IS NULL OR p.tanggal >= sqlc.narg(tanggal_dari)::date)
+  AND (sqlc.narg(tanggal_sampai)::date IS NULL OR p.tanggal <= sqlc.narg(tanggal_sampai)::date)
+ORDER BY
+    CASE WHEN @urutan_asc::boolean THEN p.tanggal END ASC,
+    CASE WHEN @urutan_asc::boolean THEN p.jam_mulai END ASC,
+    CASE WHEN NOT @urutan_asc::boolean THEN p.tanggal END DESC,
+    CASE WHEN NOT @urutan_asc::boolean THEN p.jam_mulai END DESC,
+    ps.id
+LIMIT sqlc.arg(lim) OFFSET sqlc.arg(off);
+
+-- name: CountPertemuanPenilaianSiswa :one
+SELECT COUNT(*)
+FROM pertemuan_siswa ps
+JOIN pertemuan p ON p.id = ps.pertemuan_id
+WHERE ps.siswa_id = @siswa_id::uuid
+  AND ps.is_hadir
+  AND p.status = 'selesai'
+  AND EXISTS (SELECT 1 FROM penilaian pn WHERE pn.pertemuan_siswa_id = ps.id AND pn.status = 'final')
+  AND (sqlc.narg(mapel_id)::bigint IS NULL OR p.mapel_id = sqlc.narg(mapel_id)::bigint)
+  AND (sqlc.narg(tanggal_dari)::date IS NULL OR p.tanggal >= sqlc.narg(tanggal_dari)::date)
+  AND (sqlc.narg(tanggal_sampai)::date IS NULL OR p.tanggal <= sqlc.narg(tanggal_sampai)::date);
+
+-- name: ListHasilPenilaianSiswa :many
+SELECT pn.id, pn.pertemuan_siswa_id, pn.tutor_id, u.nama, pn.catatan_tutor, pn.created_at, pn.updated_at
+FROM penilaian pn
+JOIN users u ON u.id = pn.tutor_id
+WHERE pn.pertemuan_siswa_id = ANY(@pertemuan_siswa_ids::uuid[])
+  AND pn.status = 'final'
+ORDER BY pn.pertemuan_siswa_id, LOWER(u.nama), pn.id;
+
+-- name: ListKomponenHasilPenilaianSiswa :many
+SELECT kp.id, kp.penilaian_id, kp.urutan, kp.materi_id, mt.topik, kp.komponen, kp.capaian_siswa, kp.nilai
+FROM komponen_penilaian kp
+JOIN materi mt ON mt.id = kp.materi_id
+JOIN penilaian pn ON pn.id = kp.penilaian_id
+JOIN pertemuan_siswa ps ON ps.id = pn.pertemuan_siswa_id
+LEFT JOIN pertemuan_materi pm ON pm.pertemuan_id = ps.pertemuan_id AND pm.materi_id = kp.materi_id
+WHERE pn.pertemuan_siswa_id = ANY(@pertemuan_siswa_ids::uuid[])
+  AND pn.status = 'final'
+ORDER BY kp.penilaian_id, pm.urutan NULLS LAST, kp.materi_id, kp.urutan;

@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -20,6 +22,7 @@ type repository interface {
 	UbahKomponenPenilaian(ctx context.Context, a Aktor, penilaianID uuid.UUID, ids []uuid.UUID) (PenilaianSiswa, error)
 	SimpanPenilaianSiswa(ctx context.Context, a Aktor, penilaianID uuid.UUID, isi IsiPenilaian) (SiswaPenilaian, error)
 	SimpanKehadiran(ctx context.Context, a Aktor, pertemuanID uuid.UUID, list []KehadiranSiswa) ([]SiswaPenilaian, error)
+	GetPenilaianSiswa(ctx context.Context, siswaID uuid.UUID, f PenilaianSiswaFilter) ([]PertemuanPenilaianSiswa, int64, error)
 }
 
 type Service struct {
@@ -322,4 +325,71 @@ func validasiPenilaianBaru(a Aktor, body CreatePenilaianRequest) (NewPenilaian, 
 		TutorID:          tutorID,
 		Komponen:         komponen,
 	}, nil
+}
+
+func (s *Service) GetPenilaianSiswa(ctx context.Context, siswaID uuid.UUID, p ListPenilaianSiswaParams) ([]PertemuanPenilaianSiswa, int64, error) {
+	f, err := buildPenilaianSiswaFilter(p)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	list, total, err := s.repo.GetPenilaianSiswa(ctx, siswaID, f)
+	if errors.Is(err, ErrSiswaTidakDitemukan) {
+		return nil, 0, httpx.NotFound("Siswa tidak ditemukan", err)
+	}
+	if err != nil {
+		return nil, 0, err
+	}
+	return list, total, nil
+}
+
+func buildPenilaianSiswaFilter(p ListPenilaianSiswaParams) (PenilaianSiswaFilter, error) {
+	f := PenilaianSiswaFilter{Paging: p.Paging}
+
+	if raw := strings.TrimSpace(p.MapelID); raw != "" {
+		id, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil {
+			return PenilaianSiswaFilter{}, httpx.BadRequest("Query mapel_id harus berupa angka", err)
+		}
+		if id < 1 {
+			return PenilaianSiswaFilter{}, httpx.BadRequest("Query mapel_id tidak valid", nil)
+		}
+		f.MapelID = &id
+	}
+
+	dari, err := tanggalQuery("tanggal_dari", p.TanggalDari)
+	if err != nil {
+		return PenilaianSiswaFilter{}, err
+	}
+	sampai, err := tanggalQuery("tanggal_sampai", p.TanggalSampai)
+	if err != nil {
+		return PenilaianSiswaFilter{}, err
+	}
+	if dari != nil && sampai != nil && dari.After(*sampai) {
+		return PenilaianSiswaFilter{}, httpx.BadRequest("Query tanggal_dari tidak boleh setelah tanggal_sampai", nil)
+	}
+	f.TanggalDari = dari
+	f.TanggalSampai = sampai
+
+	switch strings.TrimSpace(p.Urutan) {
+	case "", "desc":
+	case "asc":
+		f.UrutanAsc = true
+	default:
+		return PenilaianSiswaFilter{}, httpx.BadRequest("Query urutan harus asc atau desc", nil)
+	}
+
+	return f, nil
+}
+
+func tanggalQuery(nama, raw string) (*time.Time, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, nil
+	}
+	t, err := time.Parse("2006-01-02", raw)
+	if err != nil {
+		return nil, httpx.BadRequest(fmt.Sprintf("Query %s harus berformat YYYY-MM-DD", nama), err)
+	}
+	return &t, nil
 }

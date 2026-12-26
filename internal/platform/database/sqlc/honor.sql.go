@@ -22,9 +22,10 @@ WHERE ($1::date IS NULL OR h.tanggal >= $1::date)
   AND ($2::date IS NULL OR h.tanggal <= $2::date)
   AND ($3::text[] IS NULL OR h.status::text = ANY($3::text[]))
   AND ($4::text[] IS NULL OR v.status_pembayaran = ANY($4::text[]))
-  AND ($5::text IS NULL
-    OR u.nama ILIKE '%' || $5::text || '%'
-    OR h.nomor ILIKE '%' || $5::text || '%')
+  AND ($5::uuid IS NULL OR h.tutor_id = $5::uuid)
+  AND ($6::text IS NULL
+    OR u.nama ILIKE '%' || $6::text || '%'
+    OR h.nomor ILIKE '%' || $6::text || '%')
 `
 
 type CountHonorParams struct {
@@ -32,6 +33,7 @@ type CountHonorParams struct {
 	TanggalSampai    pgtype.Date `json:"tanggal_sampai"`
 	Status           []string    `json:"status"`
 	StatusPembayaran []string    `json:"status_pembayaran"`
+	TutorID          *uuid.UUID  `json:"tutor_id"`
 	Search           *string     `json:"search"`
 }
 
@@ -41,6 +43,7 @@ func (q *Queries) CountHonor(ctx context.Context, arg CountHonorParams) (int64, 
 		arg.TanggalSampai,
 		arg.Status,
 		arg.StatusPembayaran,
+		arg.TutorID,
 		arg.Search,
 	)
 	var count int64
@@ -403,16 +406,17 @@ WHERE ($1::date IS NULL OR h.tanggal >= $1::date)
   AND ($2::date IS NULL OR h.tanggal <= $2::date)
   AND ($3::text[] IS NULL OR h.status::text = ANY($3::text[]))
   AND ($4::text[] IS NULL OR v.status_pembayaran = ANY($4::text[]))
-  AND ($5::text IS NULL
-    OR u.nama ILIKE '%' || $5::text || '%'
-    OR h.nomor ILIKE '%' || $5::text || '%')
+  AND ($5::uuid IS NULL OR h.tutor_id = $5::uuid)
+  AND ($6::text IS NULL
+    OR u.nama ILIKE '%' || $6::text || '%'
+    OR h.nomor ILIKE '%' || $6::text || '%')
 ORDER BY
-    CASE WHEN $6::boolean THEN h.tanggal END ASC,
-    CASE WHEN $6::boolean THEN h.created_at END ASC,
-    CASE WHEN NOT $6::boolean THEN h.tanggal END DESC,
-    CASE WHEN NOT $6::boolean THEN h.created_at END DESC,
+    CASE WHEN $7::boolean THEN h.tanggal END ASC,
+    CASE WHEN $7::boolean THEN h.created_at END ASC,
+    CASE WHEN NOT $7::boolean THEN h.tanggal END DESC,
+    CASE WHEN NOT $7::boolean THEN h.created_at END DESC,
     h.id
-LIMIT $8 OFFSET $7
+LIMIT $9 OFFSET $8
 `
 
 type ListHonorParams struct {
@@ -420,6 +424,7 @@ type ListHonorParams struct {
 	TanggalSampai    pgtype.Date `json:"tanggal_sampai"`
 	Status           []string    `json:"status"`
 	StatusPembayaran []string    `json:"status_pembayaran"`
+	TutorID          *uuid.UUID  `json:"tutor_id"`
 	Search           *string     `json:"search"`
 	UrutanAsc        bool        `json:"urutan_asc"`
 	Off              int32       `json:"off"`
@@ -449,6 +454,7 @@ func (q *Queries) ListHonor(ctx context.Context, arg ListHonorParams) ([]ListHon
 		arg.TanggalSampai,
 		arg.Status,
 		arg.StatusPembayaran,
+		arg.TutorID,
 		arg.Search,
 		arg.UrutanAsc,
 		arg.Off,

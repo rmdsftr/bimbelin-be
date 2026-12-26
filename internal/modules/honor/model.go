@@ -65,6 +65,7 @@ type HonorFilter struct {
 	StatusPembayaran []string
 	Search           *string
 	UrutanAsc        bool
+	TutorID          *uuid.UUID
 	Paging           pagination.Params
 }
 
@@ -261,4 +262,9 @@ type PembayaranBaru struct {
 	TanggalBayar *time.Time
 	Catatan      *string
 	CreatedBy    uuid.UUID
+}
+
+type Aktor struct {
+	UserID  uuid.UUID
+	IsOwner bool
 }

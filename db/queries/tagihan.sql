@@ -116,6 +116,7 @@ WHERE (sqlc.narg(tanggal_dari)::date IS NULL OR t.tanggal >= sqlc.narg(tanggal_d
   AND (sqlc.narg(tanggal_sampai)::date IS NULL OR t.tanggal <= sqlc.narg(tanggal_sampai)::date)
   AND (sqlc.narg(status)::text[] IS NULL OR t.status::text = ANY(sqlc.narg(status)::text[]))
   AND (sqlc.narg(status_pembayaran)::text[] IS NULL OR v.status_pembayaran = ANY(sqlc.narg(status_pembayaran)::text[]))
+  AND (sqlc.narg(siswa_id)::uuid IS NULL OR t.siswa_id = sqlc.narg(siswa_id)::uuid)
   AND (sqlc.narg(search)::text IS NULL
     OR s.nama_siswa ILIKE '%' || sqlc.narg(search)::text || '%'
     OR t.nomor ILIKE '%' || sqlc.narg(search)::text || '%')
@@ -136,6 +137,7 @@ WHERE (sqlc.narg(tanggal_dari)::date IS NULL OR t.tanggal >= sqlc.narg(tanggal_d
   AND (sqlc.narg(tanggal_sampai)::date IS NULL OR t.tanggal <= sqlc.narg(tanggal_sampai)::date)
   AND (sqlc.narg(status)::text[] IS NULL OR t.status::text = ANY(sqlc.narg(status)::text[]))
   AND (sqlc.narg(status_pembayaran)::text[] IS NULL OR v.status_pembayaran = ANY(sqlc.narg(status_pembayaran)::text[]))
+  AND (sqlc.narg(siswa_id)::uuid IS NULL OR t.siswa_id = sqlc.narg(siswa_id)::uuid)
   AND (sqlc.narg(search)::text IS NULL
     OR s.nama_siswa ILIKE '%' || sqlc.narg(search)::text || '%'
     OR t.nomor ILIKE '%' || sqlc.narg(search)::text || '%');

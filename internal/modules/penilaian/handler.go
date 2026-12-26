@@ -8,6 +8,7 @@ import (
 
 	"bimbelin/internal/platform/httpx"
 	"bimbelin/internal/platform/middleware/auth"
+	"bimbelin/internal/platform/pagination"
 )
 
 type service interface {
@@ -16,6 +17,7 @@ type service interface {
 	UbahKomponenPenilaian(ctx context.Context, a Aktor, penilaianID uuid.UUID, body UbahKomponenRequest) (PenilaianSiswa, error)
 	SimpanPenilaianSiswa(ctx context.Context, a Aktor, penilaianID uuid.UUID, body SimpanPenilaianRequest) (SiswaPenilaian, error)
 	SimpanKehadiran(ctx context.Context, a Aktor, pertemuanID uuid.UUID, body SimpanKehadiranRequest) ([]SiswaPenilaian, error)
+	GetPenilaianSiswa(ctx context.Context, siswaID uuid.UUID, p ListPenilaianSiswaParams) ([]PertemuanPenilaianSiswa, int64, error)
 }
 
 type Handler struct {
@@ -154,6 +156,35 @@ func (h *Handler) SimpanKehadiran(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httpx.WriteResponse(w, http.StatusOK, "Kehadiran siswa berhasil disimpan", hasil)
+}
+
+func (h *Handler) ListPenilaianSiswa(w http.ResponseWriter, r *http.Request) {
+	siswaID, err := uuid.Parse(r.PathValue("siswa_id"))
+	if err != nil {
+		httpx.WriteError(w, r, httpx.BadRequest("Path siswa_id tidak valid", err))
+		return
+	}
+
+	paging, err := pagination.FromRequest(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	q := r.URL.Query()
+	items, total, err := h.svc.GetPenilaianSiswa(r.Context(), siswaID, ListPenilaianSiswaParams{
+		MapelID:       q.Get("mapel_id"),
+		TanggalDari:   q.Get("tanggal_dari"),
+		TanggalSampai: q.Get("tanggal_sampai"),
+		Urutan:        q.Get("urutan"),
+		Paging:        paging,
+	})
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	httpx.WriteResponse(w, http.StatusOK, "List penilaian siswa berhasil diambil", pagination.NewPage(items, total, paging))
 }
 
 func aktorDari(r *http.Request) (Aktor, error) {

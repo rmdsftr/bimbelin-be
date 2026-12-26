@@ -9,6 +9,7 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const clearWebSession = `-- name: ClearWebSession :exec
@@ -93,6 +94,65 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (CreateU
 		&i.Role,
 		&i.Foto,
 		&i.IsActive,
+	)
+	return i, err
+}
+
+const deleteUser = `-- name: DeleteUser :execrows
+DELETE FROM users WHERE id = $1
+`
+
+func (q *Queries) DeleteUser(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteUser, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const getDetailUser = `-- name: GetDetailUser :one
+SELECT id, nama, email, role, foto, no_hp, nama_bank, no_rekening, is_active,
+       (password IS NOT NULL)::boolean AS punya_password,
+       (google_id IS NOT NULL)::boolean AS google_terhubung,
+       last_login_at, created_at, updated_at
+FROM users WHERE id = $1
+`
+
+type GetDetailUserRow struct {
+	ID              uuid.UUID          `json:"id"`
+	Nama            string             `json:"nama"`
+	Email           string             `json:"email"`
+	Role            RoleEnum           `json:"role"`
+	Foto            *string            `json:"foto"`
+	NoHp            *string            `json:"no_hp"`
+	NamaBank        *string            `json:"nama_bank"`
+	NoRekening      *string            `json:"no_rekening"`
+	IsActive        bool               `json:"is_active"`
+	PunyaPassword   bool               `json:"punya_password"`
+	GoogleTerhubung bool               `json:"google_terhubung"`
+	LastLoginAt     pgtype.Timestamptz `json:"last_login_at"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+}
+
+func (q *Queries) GetDetailUser(ctx context.Context, id uuid.UUID) (GetDetailUserRow, error) {
+	row := q.db.QueryRow(ctx, getDetailUser, id)
+	var i GetDetailUserRow
+	err := row.Scan(
+		&i.ID,
+		&i.Nama,
+		&i.Email,
+		&i.Role,
+		&i.Foto,
+		&i.NoHp,
+		&i.NamaBank,
+		&i.NoRekening,
+		&i.IsActive,
+		&i.PunyaPassword,
+		&i.GoogleTerhubung,
+		&i.LastLoginAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
 	)
 	return i, err
 }
@@ -280,6 +340,39 @@ func (q *Queries) ListUsers(ctx context.Context, arg ListUsersParams) ([]ListUse
 	return items, nil
 }
 
+const lockStatusUser = `-- name: LockStatusUser :one
+SELECT is_active FROM users WHERE id = $1 FOR NO KEY UPDATE
+`
+
+func (q *Queries) LockStatusUser(ctx context.Context, id uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, lockStatusUser, id)
+	var is_active bool
+	err := row.Scan(&is_active)
+	return is_active, err
+}
+
+const pertemuanTerjadwalTutor = `-- name: PertemuanTerjadwalTutor :one
+SELECT m.nama_mapel, p.tanggal
+FROM pertemuan_tutor pt
+JOIN pertemuan p ON p.id = pt.pertemuan_id
+JOIN mapel m ON m.id = p.mapel_id
+WHERE pt.tutor_id = $1 AND p.status = 'terjadwal'
+ORDER BY p.tanggal, p.jam_mulai, p.id
+LIMIT 1
+`
+
+type PertemuanTerjadwalTutorRow struct {
+	NamaMapel string      `json:"nama_mapel"`
+	Tanggal   pgtype.Date `json:"tanggal"`
+}
+
+func (q *Queries) PertemuanTerjadwalTutor(ctx context.Context, tutorID uuid.UUID) (PertemuanTerjadwalTutorRow, error) {
+	row := q.db.QueryRow(ctx, pertemuanTerjadwalTutor, tutorID)
+	var i PertemuanTerjadwalTutorRow
+	err := row.Scan(&i.NamaMapel, &i.Tanggal)
+	return i, err
+}
+
 const ringkasanUsers = `-- name: RingkasanUsers :one
 SELECT
     COUNT(*) AS total_akun,
@@ -312,5 +405,37 @@ type SetWebSessionParams struct {
 
 func (q *Queries) SetWebSession(ctx context.Context, arg SetWebSessionParams) error {
 	_, err := q.db.Exec(ctx, setWebSession, arg.WebSessionID, arg.ID)
+	return err
+}
+
+const ubahRoleUser = `-- name: UbahRoleUser :exec
+UPDATE users SET role = $1::role_enum, web_session_id = NULL
+WHERE id = $2::uuid AND role <> $1::role_enum
+`
+
+type UbahRoleUserParams struct {
+	Role RoleEnum  `json:"role"`
+	ID   uuid.UUID `json:"id"`
+}
+
+func (q *Queries) UbahRoleUser(ctx context.Context, arg UbahRoleUserParams) error {
+	_, err := q.db.Exec(ctx, ubahRoleUser, arg.Role, arg.ID)
+	return err
+}
+
+const ubahStatusUser = `-- name: UbahStatusUser :exec
+UPDATE users SET
+    is_active = $1::boolean,
+    web_session_id = CASE WHEN $1::boolean THEN web_session_id ELSE NULL END
+WHERE id = $2::uuid
+`
+
+type UbahStatusUserParams struct {
+	IsActive bool      `json:"is_active"`
+	ID       uuid.UUID `json:"id"`
+}
+
+func (q *Queries) UbahStatusUser(ctx context.Context, arg UbahStatusUserParams) error {
+	_, err := q.db.Exec(ctx, ubahStatusUser, arg.IsActive, arg.ID)
 	return err
 }

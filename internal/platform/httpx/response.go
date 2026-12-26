@@ -42,6 +42,11 @@ func WriteResponse(w http.ResponseWriter, code int, msg string, data any) {
 }
 
 func WriteError(w http.ResponseWriter, r *http.Request, err error) {
+	code, body := susunError(r, err)
+	Write(w, code, body)
+}
+
+func susunError(r *http.Request, err error) (int, ErrorEnvelope) {
 	reqID, _ := r.Context().Value(requestid.IDKey).(string)
 
 	code := http.StatusInternalServerError
@@ -52,7 +57,7 @@ func WriteError(w http.ResponseWriter, r *http.Request, err error) {
 	}
 
 	var ae *AppError
-	if errors.As(err, &ae) && ae.Code() < 500 {
+	if errors.As(err, &ae) && (ae.Code() < 500 || ae.Status == ErrServiceUnavailable) {
 		code = ae.Code()
 		body.Status = string(ae.Status)
 		body.Message = ae.Reason
@@ -69,5 +74,5 @@ func WriteError(w http.ResponseWriter, r *http.Request, err error) {
 		slog.Any("error", err),
 	)
 
-	Write(w, code, body)
+	return code, body
 }

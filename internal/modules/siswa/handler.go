@@ -15,6 +15,9 @@ type service interface {
 	ListSekolah(ctx context.Context, search string) ([]string, error)
 	GetListSiswa(ctx context.Context, p ListSiswaParams) ([]SiswaListItem, int64, error)
 	GetSiswa(ctx context.Context, id uuid.UUID) (Siswa, error)
+	UpdateSiswa(ctx context.Context, id uuid.UUID, body UpdateSiswaRequest) (Siswa, error)
+	UbahStatusSiswa(ctx context.Context, id uuid.UUID, body UbahStatusSiswaRequest) (Siswa, error)
+	DeleteSiswa(ctx context.Context, id uuid.UUID) error
 	GetRingkasan(ctx context.Context) (RingkasanSiswa, error)
 	CreateTarif(ctx context.Context, body CreateTarifRequest) (TarifSiswa, error)
 	ListTarif(ctx context.Context, siswaID uuid.UUID) ([]TarifSiswaItem, error)
@@ -94,6 +97,69 @@ func (h *Handler) DetailSiswa(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httpx.WriteResponse(w, http.StatusOK, "Detail siswa berhasil diambil", s)
+}
+
+func (h *Handler) UpdateSiswa(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		httpx.WriteError(w, r, httpx.BadRequest("Path id tidak valid", err))
+		return
+	}
+
+	var body UpdateSiswaRequest
+	if err := httpx.BindBody(w, r, &body); err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	s, err := h.svc.UpdateSiswa(r.Context(), id, body)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	httpx.WriteResponse(w, http.StatusOK, "Data siswa berhasil diubah", s)
+}
+
+func (h *Handler) UbahStatusSiswa(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		httpx.WriteError(w, r, httpx.BadRequest("Path id tidak valid", err))
+		return
+	}
+
+	var body UbahStatusSiswaRequest
+	if err := httpx.BindBody(w, r, &body); err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	s, err := h.svc.UbahStatusSiswa(r.Context(), id, body)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	pesan := "Siswa berhasil dinonaktifkan"
+	if s.IsActive {
+		pesan = "Siswa berhasil diaktifkan"
+	}
+	httpx.WriteResponse(w, http.StatusOK, pesan, s)
+}
+
+func (h *Handler) DeleteSiswa(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		httpx.WriteError(w, r, httpx.BadRequest("Path id tidak valid", err))
+		return
+	}
+
+	if err := h.svc.DeleteSiswa(r.Context(), id); err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	httpx.WriteResponse(w, http.StatusOK, "Siswa berhasil dihapus", nil)
 }
 
 func (h *Handler) RingkasanSiswa(w http.ResponseWriter, r *http.Request) {

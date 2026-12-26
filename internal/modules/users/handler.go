@@ -15,6 +15,10 @@ import (
 
 type service interface {
 	GetProfile(ctx context.Context, id uuid.UUID) (Profile, error)
+	GetDetailUser(ctx context.Context, id uuid.UUID) (DetailUser, error)
+	UbahStatusUser(ctx context.Context, aktorID, id uuid.UUID, body UbahStatusUserRequest) (DetailUser, error)
+	UbahRoleUser(ctx context.Context, aktorID, id uuid.UUID, body UbahRoleUserRequest) (DetailUser, error)
+	DeleteUser(ctx context.Context, aktorID, id uuid.UUID) error
 	GetListUsers(ctx context.Context, p ListParams) ([]User, int64, error)
 	CreateUser(ctx context.Context, body CreateUserRequest) (User, error)
 	GetRingkasan(ctx context.Context) (RingkasanUsers, error)
@@ -126,6 +130,138 @@ func toUserListItem(u User) userListItemResponse {
 		Role:   u.Role,
 		Foto:   u.Foto,
 		Status: status,
+	}
+}
+
+func (h *Handler) DetailUser(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		httpx.WriteError(w, r, httpx.BadRequest("Path id tidak valid", err))
+		return
+	}
+
+	d, err := h.svc.GetDetailUser(r.Context(), id)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	httpx.WriteResponse(w, http.StatusOK, "Detail akun berhasil diambil", toDetailUser(d))
+}
+
+func (h *Handler) UbahStatusUser(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("user_id"))
+	if err != nil {
+		httpx.WriteError(w, r, httpx.BadRequest("Path user_id tidak valid", err))
+		return
+	}
+
+	aktorID, err := aktorDari(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	var body UbahStatusUserRequest
+	if err := httpx.BindBody(w, r, &body); err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	d, err := h.svc.UbahStatusUser(r.Context(), aktorID, id, body)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	pesan := "Akun berhasil dinonaktifkan"
+	if d.IsActive {
+		pesan = "Akun berhasil diaktifkan"
+	}
+	httpx.WriteResponse(w, http.StatusOK, pesan, toDetailUser(d))
+}
+
+func (h *Handler) UbahRoleUser(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("user_id"))
+	if err != nil {
+		httpx.WriteError(w, r, httpx.BadRequest("Path user_id tidak valid", err))
+		return
+	}
+
+	aktorID, err := aktorDari(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	var body UbahRoleUserRequest
+	if err := httpx.BindBody(w, r, &body); err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	d, err := h.svc.UbahRoleUser(r.Context(), aktorID, id, body)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	httpx.WriteResponse(w, http.StatusOK, "Role akun berhasil diubah", toDetailUser(d))
+}
+
+func (h *Handler) DeleteUser(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("user_id"))
+	if err != nil {
+		httpx.WriteError(w, r, httpx.BadRequest("Path user_id tidak valid", err))
+		return
+	}
+
+	aktorID, err := aktorDari(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	if err := h.svc.DeleteUser(r.Context(), aktorID, id); err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	httpx.WriteResponse(w, http.StatusOK, "Akun berhasil dihapus", nil)
+}
+
+func aktorDari(r *http.Request) (uuid.UUID, error) {
+	p, ok := auth.FromContext(r.Context())
+	if !ok {
+		return uuid.Nil, httpx.Unauthorized("Kamu belum login", nil)
+	}
+	id, err := uuid.Parse(p.UserID)
+	if err != nil {
+		return uuid.Nil, httpx.Unauthorized("Token tidak valid", err)
+	}
+	return id, nil
+}
+
+func toDetailUser(d DetailUser) detailUserResponse {
+	status := "nonaktif"
+	if d.IsActive {
+		status = "aktif"
+	}
+	return detailUserResponse{
+		UserID:          d.ID.String(),
+		Nama:            d.Nama,
+		Email:           d.Email,
+		Role:            d.Role,
+		Foto:            d.Foto,
+		NoHp:            d.NoHp,
+		NamaBank:        d.NamaBank,
+		NoRekening:      d.NoRekening,
+		Status:          status,
+		PunyaPassword:   d.PunyaPassword,
+		GoogleTerhubung: d.GoogleTerhubung,
+		LastLoginAt:     d.LastLoginAt,
+		CreatedAt:       d.CreatedAt,
+		UpdatedAt:       d.UpdatedAt,
 	}
 }
 

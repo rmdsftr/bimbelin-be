@@ -62,6 +62,118 @@ func (r *Repository) GetProfile(ctx context.Context, id uuid.UUID) (Profile, err
 	}, nil
 }
 
+func (r *Repository) GetDetailUser(ctx context.Context, id uuid.UUID) (DetailUser, error) {
+	row, err := r.q.GetDetailUser(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return DetailUser{}, ErrUserNotFound
+	}
+	if err != nil {
+		return DetailUser{}, fmt.Errorf("ambil detail akun: %w", err)
+	}
+
+	return toDetailUserDomain(row), nil
+}
+
+func (r *Repository) UbahRoleUser(ctx context.Context, id uuid.UUID, role string) (DetailUser, error) {
+	if err := r.q.UbahRoleUser(ctx, sqlc.UbahRoleUserParams{Role: sqlc.RoleEnum(role), ID: id}); err != nil {
+		return DetailUser{}, fmt.Errorf("ubah role akun: %w", err)
+	}
+
+	row, err := r.q.GetDetailUser(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return DetailUser{}, ErrUserNotFound
+	}
+	if err != nil {
+		return DetailUser{}, fmt.Errorf("ambil detail akun: %w", err)
+	}
+	return toDetailUserDomain(row), nil
+}
+
+func (r *Repository) DeleteUser(ctx context.Context, id uuid.UUID) error {
+	rows, err := r.q.DeleteUser(ctx, id)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23503" {
+		return ErrAkunDipakai
+	}
+	if err != nil {
+		return fmt.Errorf("hapus akun: %w", err)
+	}
+	if rows == 0 {
+		return ErrUserNotFound
+	}
+	return nil
+}
+
+func toDetailUserDomain(row sqlc.GetDetailUserRow) DetailUser {
+	d := DetailUser{
+		ID:              row.ID,
+		Nama:            row.Nama,
+		Email:           row.Email,
+		Role:            string(row.Role),
+		Foto:            row.Foto,
+		NoHp:            row.NoHp,
+		NamaBank:        row.NamaBank,
+		NoRekening:      row.NoRekening,
+		IsActive:        row.IsActive,
+		PunyaPassword:   row.PunyaPassword,
+		GoogleTerhubung: row.GoogleTerhubung,
+		CreatedAt:       row.CreatedAt.Time,
+		UpdatedAt:       row.UpdatedAt.Time,
+	}
+	if row.LastLoginAt.Valid {
+		t := row.LastLoginAt.Time
+		d.LastLoginAt = &t
+	}
+	return d
+}
+
+func (r *Repository) UbahStatusUser(ctx context.Context, id uuid.UUID, aktif bool) (DetailUser, error) {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return DetailUser{}, fmt.Errorf("mulai transaksi ubah status akun: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	q := r.q.WithTx(tx)
+
+	aktifSekarang, err := q.LockStatusUser(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return DetailUser{}, ErrUserNotFound
+	}
+	if err != nil {
+		return DetailUser{}, fmt.Errorf("kunci akun: %w", err)
+	}
+
+	if aktifSekarang != aktif {
+		if !aktif {
+			p, err := q.PertemuanTerjadwalTutor(ctx, id)
+			if err == nil {
+				return DetailUser{}, &AkunMasihTerjadwal{
+					NamaMapel: p.NamaMapel,
+					Tanggal:   p.Tanggal.Time.Format("2006-01-02"),
+				}
+			}
+			if !errors.Is(err, pgx.ErrNoRows) {
+				return DetailUser{}, fmt.Errorf("cek pertemuan terjadwal tutor: %w", err)
+			}
+		}
+
+		if err := q.UbahStatusUser(ctx, sqlc.UbahStatusUserParams{IsActive: aktif, ID: id}); err != nil {
+			return DetailUser{}, fmt.Errorf("ubah status akun: %w", err)
+		}
+	}
+
+	row, err := q.GetDetailUser(ctx, id)
+	if err != nil {
+		return DetailUser{}, fmt.Errorf("ambil detail akun: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return DetailUser{}, fmt.Errorf("commit ubah status akun: %w", err)
+	}
+	return toDetailUserDomain(row), nil
+}
+
 func (r *Repository) GetListUsers(ctx context.Context, f UserFilter) ([]User, error) {
 	users, err := r.q.ListUsers(ctx, sqlc.ListUsersParams{
 		Q:        f.Search,

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -36,6 +37,7 @@ type repository interface {
 	HapusItemHonor(ctx context.Context, id, itemID uuid.UUID) (DetailHonor, error)
 	HapusHonor(ctx context.Context, id uuid.UUID) error
 	CatatPembayaran(ctx context.Context, p PembayaranBaru) (DetailHonor, error)
+	CekTutor(ctx context.Context, id uuid.UUID) error
 }
 
 type Service struct {
@@ -176,13 +178,21 @@ func validasiPenyesuaian(penyesuaian decimal.Decimal) error {
 	return nil
 }
 
-func (s *Service) GetDetailHonor(ctx context.Context, id uuid.UUID) (DetailHonor, error) {
+func (s *Service) GetDetailHonor(ctx context.Context, a Aktor, id uuid.UUID) (DetailHonor, error) {
 	detail, err := s.repo.GetDetailHonor(ctx, id)
 	if errors.Is(err, ErrHonorTidakDitemukan) {
 		return DetailHonor{}, httpx.NotFound("Honor tidak ditemukan", err)
 	}
 	if err != nil {
 		return DetailHonor{}, err
+	}
+	if !a.IsOwner {
+		if detail.Tutor.TutorID != a.UserID {
+			return DetailHonor{}, httpx.Forbidden("Kamu hanya bisa melihat honor milikmu sendiri")
+		}
+		if detail.Status != statusFinal {
+			return DetailHonor{}, httpx.NotFound("Honor tidak ditemukan", nil)
+		}
 	}
 	return detail, nil
 }
@@ -402,6 +412,41 @@ func (s *Service) GetListHonor(ctx context.Context, p ListHonorParams) ([]HonorL
 		return nil, 0, err
 	}
 	return s.repo.GetListHonor(ctx, f)
+}
+
+func (s *Service) GetListHonorTutor(ctx context.Context, a Aktor, tutorID uuid.UUID, p ListHonorParams) ([]HonorListItem, int64, error) {
+	if !a.IsOwner && a.UserID != tutorID {
+		return nil, 0, httpx.Forbidden("Kamu hanya bisa melihat honor milikmu sendiri")
+	}
+
+	f, err := buildHonorFilter(p)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	if !a.IsOwner {
+		f.Status = statusUntukTutor(f.Status)
+		if f.Status == nil {
+			return []HonorListItem{}, 0, nil
+		}
+	}
+
+	if err := s.repo.CekTutor(ctx, tutorID); err != nil {
+		if errors.Is(err, ErrTutorTidakDitemukan) {
+			return nil, 0, httpx.NotFound("Tutor tidak ditemukan", err)
+		}
+		return nil, 0, err
+	}
+
+	f.TutorID = &tutorID
+	return s.repo.GetListHonor(ctx, f)
+}
+
+func statusUntukTutor(status []string) []string {
+	if len(status) == 0 || slices.Contains(status, statusFinal) {
+		return []string{statusFinal}
+	}
+	return nil
 }
 
 func buildHonorFilter(p ListHonorParams) (HonorFilter, error) {

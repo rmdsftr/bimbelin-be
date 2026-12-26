@@ -16,13 +16,14 @@ type service interface {
 	ListCalonHonor(ctx context.Context, p ListCalonParams) ([]CalonHonorTutor, int64, error)
 	GetListHonor(ctx context.Context, p ListHonorParams) ([]HonorListItem, int64, error)
 	CreateHonor(ctx context.Context, createdBy uuid.UUID, body CreateHonorRequest) (DetailHonor, error)
-	GetDetailHonor(ctx context.Context, id uuid.UUID) (DetailHonor, error)
+	GetDetailHonor(ctx context.Context, a Aktor, id uuid.UUID) (DetailHonor, error)
 	UbahHonor(ctx context.Context, id uuid.UUID, body UbahHonorRequest) (DetailHonor, error)
 	UbahStatusHonor(ctx context.Context, id uuid.UUID, body UbahStatusHonorRequest) (DetailHonor, error)
 	TambahItemHonor(ctx context.Context, id uuid.UUID, body TambahItemRequest) (DetailHonor, error)
 	HapusItemHonor(ctx context.Context, id, itemID uuid.UUID) (DetailHonor, error)
 	HapusHonor(ctx context.Context, id uuid.UUID) error
 	CatatPembayaran(ctx context.Context, createdBy uuid.UUID, body CatatPembayaranRequest) (DetailHonor, error)
+	GetListHonorTutor(ctx context.Context, a Aktor, tutorID uuid.UUID, p ListHonorParams) ([]HonorListItem, int64, error)
 }
 
 type Handler struct {
@@ -61,8 +62,46 @@ func (h *Handler) ListHonor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	items, total, err := h.svc.GetListHonor(r.Context(), paramsListHonor(r, paging))
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	httpx.WriteResponse(w, http.StatusOK, "List honor berhasil diambil", pagination.NewPage(items, total, paging))
+}
+
+func (h *Handler) ListHonorTutor(w http.ResponseWriter, r *http.Request) {
+	tutorID, err := pathUUID(r, "tutor_id")
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	a, err := aktorDari(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	paging, err := pagination.FromRequest(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	items, total, err := h.svc.GetListHonorTutor(r.Context(), a, tutorID, paramsListHonor(r, paging))
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	httpx.WriteResponse(w, http.StatusOK, "List honor tutor berhasil diambil", pagination.NewPage(items, total, paging))
+}
+
+func paramsListHonor(r *http.Request, paging pagination.Params) ListHonorParams {
 	q := r.URL.Query()
-	items, total, err := h.svc.GetListHonor(r.Context(), ListHonorParams{
+	return ListHonorParams{
 		TanggalDari:      q.Get("tanggal_dari"),
 		TanggalSampai:    q.Get("tanggal_sampai"),
 		Status:           q["status"],
@@ -70,13 +109,7 @@ func (h *Handler) ListHonor(w http.ResponseWriter, r *http.Request) {
 		Search:           q.Get("search"),
 		Urutan:           q.Get("urutan"),
 		Paging:           paging,
-	})
-	if err != nil {
-		httpx.WriteError(w, r, err)
-		return
 	}
-
-	httpx.WriteResponse(w, http.StatusOK, "List honor berhasil diambil", pagination.NewPage(items, total, paging))
 }
 
 func (h *Handler) CreateHonor(w http.ResponseWriter, r *http.Request) {
@@ -108,7 +141,13 @@ func (h *Handler) DetailHonor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	detail, err := h.svc.GetDetailHonor(r.Context(), id)
+	a, err := aktorDari(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	detail, err := h.svc.GetDetailHonor(r.Context(), a, id)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -260,4 +299,16 @@ func userIDDari(r *http.Request) (uuid.UUID, error) {
 		return uuid.Nil, httpx.Unauthorized("Token tidak valid", err)
 	}
 	return userID, nil
+}
+
+func aktorDari(r *http.Request) (Aktor, error) {
+	p, ok := auth.FromContext(r.Context())
+	if !ok {
+		return Aktor{}, httpx.Unauthorized("Kamu belum login", nil)
+	}
+	userID, err := uuid.Parse(p.UserID)
+	if err != nil {
+		return Aktor{}, httpx.Unauthorized("Token tidak valid", err)
+	}
+	return Aktor{UserID: userID, IsOwner: p.Role == auth.RoleOwner}, nil
 }

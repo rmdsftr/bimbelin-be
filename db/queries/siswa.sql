@@ -40,6 +40,47 @@ FROM siswa s
 JOIN jenjang j ON j.id = s.jenjang_id
 WHERE s.id = $1;
 
+-- name: LockSiswaUntukUbah :one
+SELECT jenjang_id, kelas FROM siswa WHERE id = $1 FOR NO KEY UPDATE;
+
+-- name: UpdateSiswa :one
+WITH u AS (
+    UPDATE siswa s SET
+        nisn = CASE WHEN @set_nisn::boolean THEN sqlc.narg(nisn)::varchar ELSE s.nisn END,
+        nama_siswa = CASE WHEN @set_nama_siswa::boolean THEN @nama_siswa::varchar ELSE s.nama_siswa END,
+        jenjang_id = CASE WHEN @set_jenjang::boolean THEN @jenjang_id::bigint ELSE s.jenjang_id END,
+        kelas = CASE WHEN @set_kelas::boolean THEN @kelas::smallint ELSE s.kelas END,
+        sekolah = CASE WHEN @set_sekolah::boolean THEN @sekolah::varchar ELSE s.sekolah END,
+        nama_wali = CASE WHEN @set_nama_wali::boolean THEN sqlc.narg(nama_wali)::varchar ELSE s.nama_wali END,
+        no_hp_wali = CASE WHEN @set_no_hp_wali::boolean THEN sqlc.narg(no_hp_wali)::varchar ELSE s.no_hp_wali END,
+        email_wali = CASE WHEN @set_email_wali::boolean THEN sqlc.narg(email_wali)::varchar ELSE s.email_wali END,
+        alamat = CASE WHEN @set_alamat::boolean THEN sqlc.narg(alamat)::text ELSE s.alamat END,
+        catatan = CASE WHEN @set_catatan::boolean THEN sqlc.narg(catatan)::text ELSE s.catatan END
+    WHERE s.id = @id::uuid
+    RETURNING s.id, s.nisn, s.nama_siswa, s.jenjang_id, s.kelas, s.sekolah, s.nama_wali, s.no_hp_wali, s.email_wali, s.alamat, s.catatan, s.is_active, s.created_at, s.updated_at
+)
+SELECT u.id, u.nisn, u.nama_siswa, u.jenjang_id, j.nama_jenjang, u.kelas, u.sekolah, u.nama_wali, u.no_hp_wali, u.email_wali, u.alamat, u.catatan, u.is_active, u.created_at, u.updated_at
+FROM u
+JOIN jenjang j ON j.id = u.jenjang_id;
+
+-- name: LockStatusSiswa :one
+SELECT is_active FROM siswa WHERE id = $1 FOR NO KEY UPDATE;
+
+-- name: PertemuanTerjadwalSiswa :one
+SELECT m.nama_mapel, p.tanggal
+FROM pertemuan_siswa ps
+JOIN pertemuan p ON p.id = ps.pertemuan_id
+JOIN mapel m ON m.id = p.mapel_id
+WHERE ps.siswa_id = $1 AND p.status = 'terjadwal'
+ORDER BY p.tanggal, p.jam_mulai, p.id
+LIMIT 1;
+
+-- name: UbahStatusSiswa :exec
+UPDATE siswa SET is_active = @is_active::boolean WHERE id = @id::uuid;
+
+-- name: DeleteSiswa :execrows
+DELETE FROM siswa WHERE id = $1;
+
 -- name: RingkasanSiswa :one
 SELECT
     COUNT(*) AS total_siswa,

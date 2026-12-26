@@ -16,6 +16,7 @@ var ErrNISNSudahTerdaftar = errors.New("nisn sudah terdaftar")
 var ErrJenjangTidakDitemukan = errors.New("jenjang tidak ditemukan")
 var ErrSiswaTidakDitemukan = errors.New("siswa tidak ditemukan")
 var ErrSiswaNonaktif = errors.New("siswa nonaktif")
+var ErrSiswaDipakai = errors.New("siswa sudah punya riwayat")
 var ErrMapelTidakDitemukan = errors.New("mapel tidak ditemukan")
 var ErrMapelNonaktif = errors.New("mapel nonaktif")
 var ErrJenjangTidakSesuai = errors.New("jenjang tidak sesuai dengan jenjang siswa")
@@ -30,6 +31,15 @@ type KelasDiLuarRentang struct {
 
 func (e *KelasDiLuarRentang) Error() string {
 	return fmt.Sprintf("kelas di luar rentang jenjang %s (%d-%d)", e.NamaJenjang, e.Min, e.Max)
+}
+
+type SiswaMasihTerjadwal struct {
+	NamaMapel string
+	Tanggal   string
+}
+
+func (e *SiswaMasihTerjadwal) Error() string {
+	return fmt.Sprintf("siswa masih terdaftar di pertemuan %s tanggal %s yang masih terjadwal", e.NamaMapel, e.Tanggal)
 }
 
 type CreateSiswaRequest struct {
@@ -153,4 +163,45 @@ type UpdateTarif struct {
 	Tarif      decimal.Decimal
 	SetCatatan bool
 	Catatan    *string
+}
+
+type UpdateSiswaRequest struct {
+	NISN      optional.Value[string] `json:"nisn"`
+	NamaSiswa optional.Value[string] `json:"nama_siswa"`
+	JenjangID optional.Value[int64]  `json:"jenjang_id"`
+	Kelas     optional.Value[int16]  `json:"kelas"`
+	Sekolah   optional.Value[string] `json:"sekolah"`
+	NamaWali  optional.Value[string] `json:"nama_wali"`
+	NoHpWali  optional.Value[string] `json:"no_hp_wali"`
+	EmailWali optional.Value[string] `json:"email_wali"`
+	Alamat    optional.Value[string] `json:"alamat"`
+	Catatan   optional.Value[string] `json:"catatan"`
+}
+
+type UpdateSiswa struct {
+	ID           uuid.UUID
+	SetNISN      bool
+	NISN         *string
+	SetNamaSiswa bool
+	NamaSiswa    string
+	SetJenjang   bool
+	JenjangID    int64
+	SetKelas     bool
+	Kelas        int16
+	SetSekolah   bool
+	Sekolah      string
+	SetNamaWali  bool
+	NamaWali     *string
+	SetNoHpWali  bool
+	NoHpWali     *string
+	SetEmailWali bool
+	EmailWali    *string
+	SetAlamat    bool
+	Alamat       *string
+	SetCatatan   bool
+	Catatan      *string
+}
+
+type UbahStatusSiswaRequest struct {
+	Status string `json:"status"`
 }

@@ -23,6 +23,7 @@ type service interface {
 	HapusItemTagihan(ctx context.Context, id, itemID uuid.UUID) (DetailTagihan, error)
 	HapusTagihan(ctx context.Context, id uuid.UUID) error
 	CatatPembayaran(ctx context.Context, createdBy uuid.UUID, body CatatPembayaranRequest) (DetailTagihan, error)
+	GetListTagihanSiswa(ctx context.Context, siswaID uuid.UUID, p ListTagihanParams) ([]TagihanListItem, int64, error)
 }
 
 type Handler struct {
@@ -83,8 +84,40 @@ func (h *Handler) ListTagihan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	items, total, err := h.svc.GetListTagihan(r.Context(), paramsListTagihan(r, paging))
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	httpx.WriteResponse(w, http.StatusOK, "List tagihan berhasil diambil", pagination.NewPage(items, total, paging))
+}
+
+func (h *Handler) ListTagihanSiswa(w http.ResponseWriter, r *http.Request) {
+	siswaID, err := pathUUID(r, "siswa_id")
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	paging, err := pagination.FromRequest(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	items, total, err := h.svc.GetListTagihanSiswa(r.Context(), siswaID, paramsListTagihan(r, paging))
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	httpx.WriteResponse(w, http.StatusOK, "List tagihan siswa berhasil diambil", pagination.NewPage(items, total, paging))
+}
+
+func paramsListTagihan(r *http.Request, paging pagination.Params) ListTagihanParams {
 	q := r.URL.Query()
-	items, total, err := h.svc.GetListTagihan(r.Context(), ListTagihanParams{
+	return ListTagihanParams{
 		TanggalDari:      q.Get("tanggal_dari"),
 		TanggalSampai:    q.Get("tanggal_sampai"),
 		Status:           q["status"],
@@ -92,13 +125,7 @@ func (h *Handler) ListTagihan(w http.ResponseWriter, r *http.Request) {
 		Search:           q.Get("search"),
 		Urutan:           q.Get("urutan"),
 		Paging:           paging,
-	})
-	if err != nil {
-		httpx.WriteError(w, r, err)
-		return
 	}
-
-	httpx.WriteResponse(w, http.StatusOK, "List tagihan berhasil diambil", pagination.NewPage(items, total, paging))
 }
 
 func (h *Handler) DetailTagihan(w http.ResponseWriter, r *http.Request) {

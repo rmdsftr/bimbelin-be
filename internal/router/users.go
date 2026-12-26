@@ -11,4 +11,8 @@ func userRoutes(mux *http.ServeMux, g guards, h *users.Handler) {
 	mux.Handle("GET /users", g.owner(h.ListUsers))
 	mux.Handle("POST /users", g.owner(h.CreateUser))
 	mux.Handle("GET /users/ringkasan", g.owner(h.RingkasanUsers))
+	mux.Handle("GET /users/{id}", g.owner(h.DetailUser))
+	mux.Handle("PATCH /users/status/{user_id}", g.owner(h.UbahStatusUser))
+	mux.Handle("PATCH /users/role/{user_id}", g.owner(h.UbahRoleUser))
+	mux.Handle("DELETE /users/{user_id}", g.owner(h.DeleteUser))
 }

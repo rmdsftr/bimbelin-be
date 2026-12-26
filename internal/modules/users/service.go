@@ -3,6 +3,7 @@ package users
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/mail"
 	"regexp"
 	"strings"
@@ -17,6 +18,10 @@ import (
 type repository interface {
 	GetSession(ctx context.Context, id uuid.UUID) (Session, error)
 	GetProfile(ctx context.Context, id uuid.UUID) (Profile, error)
+	GetDetailUser(ctx context.Context, id uuid.UUID) (DetailUser, error)
+	UbahStatusUser(ctx context.Context, id uuid.UUID, aktif bool) (DetailUser, error)
+	UbahRoleUser(ctx context.Context, id uuid.UUID, role string) (DetailUser, error)
+	DeleteUser(ctx context.Context, id uuid.UUID) error
 	GetListUsers(ctx context.Context, f UserFilter) ([]User, error)
 	CountTotalUsers(ctx context.Context, f UserFilter) (int64, error)
 	CreateUser(ctx context.Context, u NewUser) (User, error)
@@ -56,6 +61,97 @@ func (s *Service) GetSession(ctx context.Context, id uuid.UUID) (auth.User, erro
 
 func (s *Service) GetProfile(ctx context.Context, id uuid.UUID) (Profile, error) {
 	return s.repo.GetProfile(ctx, id)
+}
+
+func (s *Service) GetDetailUser(ctx context.Context, id uuid.UUID) (DetailUser, error) {
+	d, err := s.repo.GetDetailUser(ctx, id)
+	if errors.Is(err, ErrUserNotFound) {
+		return DetailUser{}, httpx.NotFound("Akun tidak ditemukan", err)
+	}
+	if err != nil {
+		return DetailUser{}, err
+	}
+	return d, nil
+}
+
+func (s *Service) UbahStatusUser(ctx context.Context, aktorID, id uuid.UUID, body UbahStatusUserRequest) (DetailUser, error) {
+	aktif, err := statusAkun(body.Status)
+	if err != nil {
+		return DetailUser{}, err
+	}
+	if !aktif && aktorID == id {
+		return DetailUser{}, httpx.BadRequest("Kamu tidak bisa menonaktifkan akunmu sendiri", nil)
+	}
+
+	d, err := s.repo.UbahStatusUser(ctx, id, aktif)
+	if err != nil {
+		var terjadwal *AkunMasihTerjadwal
+		if errors.As(err, &terjadwal) {
+			return DetailUser{}, httpx.BadRequest(fmt.Sprintf("Akun masih terdaftar sebagai tutor di pertemuan %s tanggal %s yang masih terjadwal", terjadwal.NamaMapel, terjadwal.Tanggal), err)
+		}
+		if errors.Is(err, ErrUserNotFound) {
+			return DetailUser{}, httpx.NotFound("Akun tidak ditemukan", err)
+		}
+		return DetailUser{}, err
+	}
+	return d, nil
+}
+
+func (s *Service) UbahRoleUser(ctx context.Context, aktorID, id uuid.UUID, body UbahRoleUserRequest) (DetailUser, error) {
+	role, err := cekRole(body.Role)
+	if err != nil {
+		return DetailUser{}, err
+	}
+	if aktorID == id {
+		return DetailUser{}, httpx.BadRequest("Kamu tidak bisa mengubah role akunmu sendiri", nil)
+	}
+
+	d, err := s.repo.UbahRoleUser(ctx, id, role)
+	if errors.Is(err, ErrUserNotFound) {
+		return DetailUser{}, httpx.NotFound("Akun tidak ditemukan", err)
+	}
+	if err != nil {
+		return DetailUser{}, err
+	}
+	return d, nil
+}
+
+func cekRole(role string) (string, error) {
+	role = strings.TrimSpace(role)
+	switch role {
+	case "":
+		return "", httpx.BadRequest("Role wajib diisi", nil)
+	case auth.RoleOwner, auth.RoleTutor:
+		return role, nil
+	}
+	return "", httpx.BadRequest("Role harus owner atau tutor", nil)
+}
+
+func (s *Service) DeleteUser(ctx context.Context, aktorID, id uuid.UUID) error {
+	if aktorID == id {
+		return httpx.BadRequest("Kamu tidak bisa menghapus akunmu sendiri", nil)
+	}
+
+	err := s.repo.DeleteUser(ctx, id)
+	switch {
+	case errors.Is(err, ErrUserNotFound):
+		return httpx.NotFound("Akun tidak ditemukan", err)
+	case errors.Is(err, ErrAkunDipakai):
+		return httpx.Conflict("Akun sudah punya riwayat pertemuan, tagihan, honor, atau laporan, nonaktifkan saja", err)
+	}
+	return err
+}
+
+func statusAkun(status string) (bool, error) {
+	switch strings.TrimSpace(status) {
+	case "":
+		return false, httpx.BadRequest("Status wajib diisi", nil)
+	case "aktif":
+		return true, nil
+	case "nonaktif":
+		return false, nil
+	}
+	return false, httpx.BadRequest("Status harus aktif atau nonaktif", nil)
 }
 
 func (s *Service) GetListUsers(ctx context.Context, p ListParams) ([]User, int64, error) {
@@ -146,13 +242,9 @@ func validasiAkunBaru(body CreateUserRequest) (NewUser, error) {
 		return NewUser{}, httpx.BadRequest("Hanya email Gmail (@gmail.com) yang bisa didaftarkan", nil)
 	}
 
-	role := strings.TrimSpace(body.Role)
-	switch role {
-	case "":
-		return NewUser{}, httpx.BadRequest("Role wajib diisi", nil)
-	case auth.RoleOwner, auth.RoleTutor:
-	default:
-		return NewUser{}, httpx.BadRequest("Role harus owner atau tutor", nil)
+	role, err := cekRole(body.Role)
+	if err != nil {
+		return NewUser{}, err
 	}
 
 	u := NewUser{Nama: nama, Email: email, Role: role}

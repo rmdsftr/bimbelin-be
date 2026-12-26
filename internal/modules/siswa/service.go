@@ -13,6 +13,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"bimbelin/internal/platform/httpx"
+	"bimbelin/internal/platform/optional"
 )
 
 type repository interface {
@@ -20,6 +21,9 @@ type repository interface {
 	ListSekolah(ctx context.Context, search *string) ([]string, error)
 	GetListSiswa(ctx context.Context, f SiswaFilter) ([]SiswaListItem, int64, error)
 	GetSiswa(ctx context.Context, id uuid.UUID) (Siswa, error)
+	UpdateSiswa(ctx context.Context, u UpdateSiswa) (Siswa, error)
+	UbahStatusSiswa(ctx context.Context, id uuid.UUID, aktif bool) (Siswa, error)
+	DeleteSiswa(ctx context.Context, id uuid.UUID) error
 	GetRingkasan(ctx context.Context) (RingkasanSiswa, error)
 	CreateTarif(ctx context.Context, t NewTarif) (TarifSiswa, error)
 	ListTarif(ctx context.Context, siswaID uuid.UUID) ([]TarifSiswaItem, error)
@@ -53,7 +57,7 @@ func (s *Service) CreateSiswa(ctx context.Context, body CreateSiswaRequest) (Sis
 	if err != nil {
 		var luar *KelasDiLuarRentang
 		if errors.As(err, &luar) {
-			return Siswa{}, httpx.BadRequest(fmt.Sprintf("Kelas untuk jenjang %s harus antara %d dan %d", luar.NamaJenjang, luar.Min, luar.Max), err)
+			return Siswa{}, errKelasDiLuarRentang(luar, err)
 		}
 		switch {
 		case errors.Is(err, ErrNISNSudahTerdaftar):
@@ -87,6 +91,78 @@ func (s *Service) GetSiswa(ctx context.Context, id uuid.UUID) (Siswa, error) {
 		return Siswa{}, err
 	}
 	return siswa, nil
+}
+
+func (s *Service) UpdateSiswa(ctx context.Context, id uuid.UUID, body UpdateSiswaRequest) (Siswa, error) {
+	u, err := validasiUbahSiswa(id, body)
+	if err != nil {
+		return Siswa{}, err
+	}
+
+	updated, err := s.repo.UpdateSiswa(ctx, u)
+	if err != nil {
+		var luar *KelasDiLuarRentang
+		if errors.As(err, &luar) {
+			return Siswa{}, errKelasDiLuarRentang(luar, err)
+		}
+		switch {
+		case errors.Is(err, ErrSiswaTidakDitemukan):
+			return Siswa{}, httpx.NotFound("Siswa tidak ditemukan", err)
+		case errors.Is(err, ErrNISNSudahTerdaftar):
+			return Siswa{}, httpx.Conflict("NISN sudah terdaftar", err)
+		case errors.Is(err, ErrJenjangTidakDitemukan):
+			return Siswa{}, httpx.BadRequest("Jenjang tidak ditemukan", err)
+		}
+		return Siswa{}, err
+	}
+	return updated, nil
+}
+
+func (s *Service) UbahStatusSiswa(ctx context.Context, id uuid.UUID, body UbahStatusSiswaRequest) (Siswa, error) {
+	aktif, err := statusSiswa(body.Status)
+	if err != nil {
+		return Siswa{}, err
+	}
+
+	siswa, err := s.repo.UbahStatusSiswa(ctx, id, aktif)
+	if err != nil {
+		var terjadwal *SiswaMasihTerjadwal
+		if errors.As(err, &terjadwal) {
+			return Siswa{}, httpx.BadRequest(fmt.Sprintf("Siswa masih terdaftar di pertemuan %s tanggal %s yang masih terjadwal", terjadwal.NamaMapel, terjadwal.Tanggal), err)
+		}
+		if errors.Is(err, ErrSiswaTidakDitemukan) {
+			return Siswa{}, httpx.NotFound("Siswa tidak ditemukan", err)
+		}
+		return Siswa{}, err
+	}
+	return siswa, nil
+}
+
+func (s *Service) DeleteSiswa(ctx context.Context, id uuid.UUID) error {
+	err := s.repo.DeleteSiswa(ctx, id)
+	switch {
+	case errors.Is(err, ErrSiswaTidakDitemukan):
+		return httpx.NotFound("Siswa tidak ditemukan", err)
+	case errors.Is(err, ErrSiswaDipakai):
+		return httpx.Conflict("Siswa sudah punya riwayat pertemuan atau tagihan, nonaktifkan saja", err)
+	}
+	return err
+}
+
+func statusSiswa(status string) (bool, error) {
+	switch strings.TrimSpace(status) {
+	case "":
+		return false, httpx.BadRequest("Status wajib diisi", nil)
+	case "aktif":
+		return true, nil
+	case "nonaktif":
+		return false, nil
+	}
+	return false, httpx.BadRequest("Status harus aktif atau nonaktif", nil)
+}
+
+func errKelasDiLuarRentang(luar *KelasDiLuarRentang, err error) error {
+	return httpx.BadRequest(fmt.Sprintf("Kelas untuk jenjang %s harus antara %d dan %d", luar.NamaJenjang, luar.Min, luar.Max), err)
 }
 
 func (s *Service) GetRingkasan(ctx context.Context) (RingkasanSiswa, error) {
@@ -259,76 +335,221 @@ func buildFilter(p ListSiswaParams) (SiswaFilter, error) {
 }
 
 func validasiSiswaBaru(body CreateSiswaRequest) (NewSiswa, error) {
-	nama := strings.TrimSpace(body.NamaSiswa)
-	if nama == "" {
-		return NewSiswa{}, httpx.BadRequest("Nama siswa wajib diisi", nil)
-	}
-	if utf8.RuneCountInString(nama) > 100 {
-		return NewSiswa{}, httpx.BadRequest("Nama siswa maksimal 100 karakter", nil)
+	nama, err := cekNamaSiswa(body.NamaSiswa)
+	if err != nil {
+		return NewSiswa{}, err
 	}
 
 	if body.JenjangID < 1 {
 		return NewSiswa{}, httpx.BadRequest("Jenjang wajib dipilih", nil)
 	}
 
-	if body.Kelas < 1 || body.Kelas > 12 {
-		return NewSiswa{}, httpx.BadRequest("Kelas harus antara 1 dan 12", nil)
+	if err := cekKelas(body.Kelas); err != nil {
+		return NewSiswa{}, err
 	}
 
-	sekolah := strings.TrimSpace(body.Sekolah)
-	if sekolah == "" {
-		return NewSiswa{}, httpx.BadRequest("Sekolah wajib diisi", nil)
-	}
-	if utf8.RuneCountInString(sekolah) > 100 {
-		return NewSiswa{}, httpx.BadRequest("Sekolah maksimal 100 karakter", nil)
+	sekolah, err := cekSekolah(body.Sekolah)
+	if err != nil {
+		return NewSiswa{}, err
 	}
 
-	n := NewSiswa{
+	nisn, err := cekNISN(body.NISN)
+	if err != nil {
+		return NewSiswa{}, err
+	}
+
+	namaWali, err := cekNamaWali(body.NamaWali)
+	if err != nil {
+		return NewSiswa{}, err
+	}
+
+	noHp, err := cekNoHpWali(body.NoHpWali)
+	if err != nil {
+		return NewSiswa{}, err
+	}
+
+	email, err := cekEmailWali(body.EmailWali)
+	if err != nil {
+		return NewSiswa{}, err
+	}
+
+	return NewSiswa{
+		NISN:      nisn,
 		NamaSiswa: nama,
 		JenjangID: body.JenjangID,
 		Kelas:     body.Kelas,
 		Sekolah:   sekolah,
+		NamaWali:  namaWali,
+		NoHpWali:  noHp,
+		EmailWali: email,
 		Alamat:    opsional(body.Alamat),
 		Catatan:   opsional(body.Catatan),
+	}, nil
+}
+
+func validasiUbahSiswa(id uuid.UUID, body UpdateSiswaRequest) (UpdateSiswa, error) {
+	if !body.NISN.Set && !body.NamaSiswa.Set && !body.JenjangID.Set && !body.Kelas.Set && !body.Sekolah.Set &&
+		!body.NamaWali.Set && !body.NoHpWali.Set && !body.EmailWali.Set && !body.Alamat.Set && !body.Catatan.Set {
+		return UpdateSiswa{}, httpx.BadRequest("Tidak ada data yang diubah", nil)
 	}
 
-	if nisn := opsional(body.NISN); nisn != nil {
-		if !polaNISN.MatchString(*nisn) {
-			return NewSiswa{}, httpx.BadRequest("NISN harus 10 digit angka", nil)
+	u := UpdateSiswa{ID: id}
+	var err error
+
+	if body.NamaSiswa.Set {
+		u.SetNamaSiswa = true
+		if u.NamaSiswa, err = cekNamaSiswa(teks(body.NamaSiswa)); err != nil {
+			return UpdateSiswa{}, err
 		}
-		n.NISN = nisn
 	}
 
-	if namaWali := opsional(body.NamaWali); namaWali != nil {
-		if utf8.RuneCountInString(*namaWali) > 100 {
-			return NewSiswa{}, httpx.BadRequest("Nama wali maksimal 100 karakter", nil)
+	if body.JenjangID.Set {
+		if body.JenjangID.Null || body.JenjangID.V < 1 {
+			return UpdateSiswa{}, httpx.BadRequest("Jenjang wajib dipilih", nil)
 		}
-		n.NamaWali = namaWali
+		u.SetJenjang = true
+		u.JenjangID = body.JenjangID.V
 	}
 
-	if noHp := opsional(body.NoHpWali); noHp != nil {
-		if !polaNoHp.MatchString(*noHp) {
-			return NewSiswa{}, httpx.BadRequest("No. HP wali hanya boleh berisi angka, boleh diawali +", nil)
+	if body.Kelas.Set {
+		if body.Kelas.Null {
+			return UpdateSiswa{}, httpx.BadRequest("Kelas wajib diisi", nil)
 		}
-		if len(*noHp) > 20 {
-			return NewSiswa{}, httpx.BadRequest("No. HP wali maksimal 20 karakter", nil)
+		if err := cekKelas(body.Kelas.V); err != nil {
+			return UpdateSiswa{}, err
 		}
-		n.NoHpWali = noHp
+		u.SetKelas = true
+		u.Kelas = body.Kelas.V
 	}
 
-	if email := opsional(body.EmailWali); email != nil {
-		addr, err := mail.ParseAddress(*email)
-		if err != nil || addr.Address != *email {
-			return NewSiswa{}, httpx.BadRequest("Format email wali tidak valid", err)
+	if body.Sekolah.Set {
+		u.SetSekolah = true
+		if u.Sekolah, err = cekSekolah(teks(body.Sekolah)); err != nil {
+			return UpdateSiswa{}, err
 		}
-		lower := strings.ToLower(*email)
-		if utf8.RuneCountInString(lower) > 150 {
-			return NewSiswa{}, httpx.BadRequest("Email wali maksimal 150 karakter", nil)
-		}
-		n.EmailWali = &lower
 	}
 
-	return n, nil
+	if body.NISN.Set {
+		u.SetNISN = true
+		if u.NISN, err = cekNISN(teks(body.NISN)); err != nil {
+			return UpdateSiswa{}, err
+		}
+	}
+
+	if body.NamaWali.Set {
+		u.SetNamaWali = true
+		if u.NamaWali, err = cekNamaWali(teks(body.NamaWali)); err != nil {
+			return UpdateSiswa{}, err
+		}
+	}
+
+	if body.NoHpWali.Set {
+		u.SetNoHpWali = true
+		if u.NoHpWali, err = cekNoHpWali(teks(body.NoHpWali)); err != nil {
+			return UpdateSiswa{}, err
+		}
+	}
+
+	if body.EmailWali.Set {
+		u.SetEmailWali = true
+		if u.EmailWali, err = cekEmailWali(teks(body.EmailWali)); err != nil {
+			return UpdateSiswa{}, err
+		}
+	}
+
+	if body.Alamat.Set {
+		u.SetAlamat = true
+		u.Alamat = opsional(teks(body.Alamat))
+	}
+
+	if body.Catatan.Set {
+		u.SetCatatan = true
+		u.Catatan = opsional(teks(body.Catatan))
+	}
+
+	return u, nil
+}
+
+func teks(v optional.Value[string]) string {
+	if v.Null {
+		return ""
+	}
+	return v.V
+}
+
+func cekNamaSiswa(s string) (string, error) {
+	nama := strings.TrimSpace(s)
+	if nama == "" {
+		return "", httpx.BadRequest("Nama siswa wajib diisi", nil)
+	}
+	if utf8.RuneCountInString(nama) > 100 {
+		return "", httpx.BadRequest("Nama siswa maksimal 100 karakter", nil)
+	}
+	return nama, nil
+}
+
+func cekKelas(kelas int16) error {
+	if kelas < 1 || kelas > 12 {
+		return httpx.BadRequest("Kelas harus antara 1 dan 12", nil)
+	}
+	return nil
+}
+
+func cekSekolah(s string) (string, error) {
+	sekolah := strings.TrimSpace(s)
+	if sekolah == "" {
+		return "", httpx.BadRequest("Sekolah wajib diisi", nil)
+	}
+	if utf8.RuneCountInString(sekolah) > 100 {
+		return "", httpx.BadRequest("Sekolah maksimal 100 karakter", nil)
+	}
+	return sekolah, nil
+}
+
+func cekNISN(s string) (*string, error) {
+	nisn := opsional(s)
+	if nisn != nil && !polaNISN.MatchString(*nisn) {
+		return nil, httpx.BadRequest("NISN harus 10 digit angka", nil)
+	}
+	return nisn, nil
+}
+
+func cekNamaWali(s string) (*string, error) {
+	namaWali := opsional(s)
+	if namaWali != nil && utf8.RuneCountInString(*namaWali) > 100 {
+		return nil, httpx.BadRequest("Nama wali maksimal 100 karakter", nil)
+	}
+	return namaWali, nil
+}
+
+func cekNoHpWali(s string) (*string, error) {
+	noHp := opsional(s)
+	if noHp == nil {
+		return nil, nil
+	}
+	if !polaNoHp.MatchString(*noHp) {
+		return nil, httpx.BadRequest("No. HP wali hanya boleh berisi angka, boleh diawali +", nil)
+	}
+	if len(*noHp) > 20 {
+		return nil, httpx.BadRequest("No. HP wali maksimal 20 karakter", nil)
+	}
+	return noHp, nil
+}
+
+func cekEmailWali(s string) (*string, error) {
+	email := opsional(s)
+	if email == nil {
+		return nil, nil
+	}
+	addr, err := mail.ParseAddress(*email)
+	if err != nil || addr.Address != *email {
+		return nil, httpx.BadRequest("Format email wali tidak valid", err)
+	}
+	lower := strings.ToLower(*email)
+	if utf8.RuneCountInString(lower) > 150 {
+		return nil, httpx.BadRequest("Email wali maksimal 150 karakter", nil)
+	}
+	return &lower, nil
 }
 
 func opsional(s string) *string {

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"net"
 	"net/url"
 	"os"
@@ -20,6 +21,7 @@ type Config struct {
 	Auth       Auth
 	Google     Google
 	Cloudflare Cloudflare
+	AI         AI
 }
 
 type Server struct {
@@ -64,6 +66,12 @@ type Cloudflare struct {
 	AccessKeyID     string
 	SecretAccessKey string
 	Bucket          string
+}
+
+type AI struct {
+	APIKey    string
+	Model     string
+	MaxTokens int
 }
 
 func Load() (Config, error) {
@@ -112,6 +120,11 @@ func Load() (Config, error) {
 			SecretAccessKey: l.required("R2_SECRET_ACCESS_KEY"),
 			Bucket:          l.required("R2_BUCKET"),
 		},
+		AI: AI{
+			APIKey:    l.required("GEMINI_API_KEY"),
+			Model:     l.str("GEMINI_MODEL", "gemini-flash-latest"),
+			MaxTokens: l.num("GEMINI_MAX_TOKENS", 16000),
+		},
 	}
 
 	if s := cfg.Auth.JWTSecret; s != "" && len(s) < 32 {
@@ -120,6 +133,10 @@ func Load() (Config, error) {
 
 	if a := cfg.Auth; a.AccessTTL <= 0 || a.RefreshTTL <= a.AccessTTL {
 		l.errs = append(l.errs, fmt.Errorf("JWT_ACCESS_TTL harus lebih dari 0 dan JWT_REFRESH_TTL harus lebih lama dari JWT_ACCESS_TTL"))
+	}
+
+	if cfg.AI.MaxTokens < 1 || cfg.AI.MaxTokens > math.MaxInt32 {
+		l.errs = append(l.errs, fmt.Errorf("GEMINI_MAX_TOKENS harus antara 1 dan %d", math.MaxInt32))
 	}
 
 	if cfg.Server.Mode == "production" && !cfg.Auth.CookieSecure {

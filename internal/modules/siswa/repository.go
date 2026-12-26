@@ -41,12 +41,8 @@ func (r *Repository) CreateSiswa(ctx context.Context, s NewSiswa) (Siswa, error)
 	if err != nil {
 		return Siswa{}, fmt.Errorf("ambil rentang kelas jenjang: %w", err)
 	}
-	if rentang.KelasMin != nil && rentang.KelasMax != nil && (s.Kelas < *rentang.KelasMin || s.Kelas > *rentang.KelasMax) {
-		return Siswa{}, &KelasDiLuarRentang{
-			NamaJenjang: rentang.NamaJenjang,
-			Min:         *rentang.KelasMin,
-			Max:         *rentang.KelasMax,
-		}
+	if err := cekRentangKelas(rentang, s.Kelas); err != nil {
+		return Siswa{}, err
 	}
 
 	row, err := q.CreateSiswa(ctx, sqlc.CreateSiswaParams{
@@ -62,14 +58,8 @@ func (r *Repository) CreateSiswa(ctx context.Context, s NewSiswa) (Siswa, error)
 		Alamat:    s.Alamat,
 		Catatan:   s.Catatan,
 	})
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) {
-		if pgErr.Code == "23505" && pgErr.ConstraintName == "siswa_nisn_key" {
-			return Siswa{}, ErrNISNSudahTerdaftar
-		}
-		if pgErr.Code == "23503" && pgErr.ConstraintName == "siswa_jenjang_id_fkey" {
-			return Siswa{}, ErrJenjangTidakDitemukan
-		}
+	if e := konstrainSiswa(err); e != nil {
+		return Siswa{}, e
 	}
 	if err != nil {
 		return Siswa{}, fmt.Errorf("simpan siswa baru: %w", err)
@@ -79,6 +69,170 @@ func (r *Repository) CreateSiswa(ctx context.Context, s NewSiswa) (Siswa, error)
 		return Siswa{}, fmt.Errorf("commit simpan siswa: %w", err)
 	}
 	return toSiswa(sqlc.GetSiswaRow(row)), nil
+}
+
+func (r *Repository) UpdateSiswa(ctx context.Context, u UpdateSiswa) (Siswa, error) {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return Siswa{}, fmt.Errorf("mulai transaksi ubah siswa: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	q := r.q.WithTx(tx)
+
+	lama, err := q.LockSiswaUntukUbah(ctx, u.ID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Siswa{}, ErrSiswaTidakDitemukan
+	}
+	if err != nil {
+		return Siswa{}, fmt.Errorf("kunci siswa: %w", err)
+	}
+
+	if u.SetJenjang || u.SetKelas {
+		jenjangID, kelas := lama.JenjangID, lama.Kelas
+		if u.SetJenjang {
+			jenjangID = u.JenjangID
+		}
+		if u.SetKelas {
+			kelas = u.Kelas
+		}
+
+		rentang, err := q.GetRentangKelasJenjang(ctx, jenjangID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return Siswa{}, ErrJenjangTidakDitemukan
+		}
+		if err != nil {
+			return Siswa{}, fmt.Errorf("ambil rentang kelas jenjang: %w", err)
+		}
+		if err := cekRentangKelas(rentang, kelas); err != nil {
+			return Siswa{}, err
+		}
+	}
+
+	row, err := q.UpdateSiswa(ctx, sqlc.UpdateSiswaParams{
+		SetNisn:      u.SetNISN,
+		Nisn:         u.NISN,
+		SetNamaSiswa: u.SetNamaSiswa,
+		NamaSiswa:    u.NamaSiswa,
+		SetJenjang:   u.SetJenjang,
+		JenjangID:    u.JenjangID,
+		SetKelas:     u.SetKelas,
+		Kelas:        u.Kelas,
+		SetSekolah:   u.SetSekolah,
+		Sekolah:      u.Sekolah,
+		SetNamaWali:  u.SetNamaWali,
+		NamaWali:     u.NamaWali,
+		SetNoHpWali:  u.SetNoHpWali,
+		NoHpWali:     u.NoHpWali,
+		SetEmailWali: u.SetEmailWali,
+		EmailWali:    u.EmailWali,
+		SetAlamat:    u.SetAlamat,
+		Alamat:       u.Alamat,
+		SetCatatan:   u.SetCatatan,
+		Catatan:      u.Catatan,
+		ID:           u.ID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Siswa{}, ErrSiswaTidakDitemukan
+	}
+	if e := konstrainSiswa(err); e != nil {
+		return Siswa{}, e
+	}
+	if err != nil {
+		return Siswa{}, fmt.Errorf("ubah siswa: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return Siswa{}, fmt.Errorf("commit ubah siswa: %w", err)
+	}
+	return toSiswa(sqlc.GetSiswaRow(row)), nil
+}
+
+func (r *Repository) UbahStatusSiswa(ctx context.Context, id uuid.UUID, aktif bool) (Siswa, error) {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return Siswa{}, fmt.Errorf("mulai transaksi ubah status siswa: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	q := r.q.WithTx(tx)
+
+	aktifSekarang, err := q.LockStatusSiswa(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Siswa{}, ErrSiswaTidakDitemukan
+	}
+	if err != nil {
+		return Siswa{}, fmt.Errorf("kunci siswa: %w", err)
+	}
+
+	if aktifSekarang != aktif {
+		if !aktif {
+			p, err := q.PertemuanTerjadwalSiswa(ctx, id)
+			if err == nil {
+				return Siswa{}, &SiswaMasihTerjadwal{
+					NamaMapel: p.NamaMapel,
+					Tanggal:   p.Tanggal.Time.Format("2006-01-02"),
+				}
+			}
+			if !errors.Is(err, pgx.ErrNoRows) {
+				return Siswa{}, fmt.Errorf("cek pertemuan terjadwal siswa: %w", err)
+			}
+		}
+
+		if err := q.UbahStatusSiswa(ctx, sqlc.UbahStatusSiswaParams{IsActive: aktif, ID: id}); err != nil {
+			return Siswa{}, fmt.Errorf("ubah status siswa: %w", err)
+		}
+	}
+
+	row, err := q.GetSiswa(ctx, id)
+	if err != nil {
+		return Siswa{}, fmt.Errorf("ambil detail siswa: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return Siswa{}, fmt.Errorf("commit ubah status siswa: %w", err)
+	}
+	return toSiswa(row), nil
+}
+
+func (r *Repository) DeleteSiswa(ctx context.Context, id uuid.UUID) error {
+	rows, err := r.q.DeleteSiswa(ctx, id)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23503" {
+		return ErrSiswaDipakai
+	}
+	if err != nil {
+		return fmt.Errorf("hapus siswa: %w", err)
+	}
+	if rows == 0 {
+		return ErrSiswaTidakDitemukan
+	}
+	return nil
+}
+
+func cekRentangKelas(rentang sqlc.GetRentangKelasJenjangRow, kelas int16) error {
+	if rentang.KelasMin != nil && rentang.KelasMax != nil && (kelas < *rentang.KelasMin || kelas > *rentang.KelasMax) {
+		return &KelasDiLuarRentang{
+			NamaJenjang: rentang.NamaJenjang,
+			Min:         *rentang.KelasMin,
+			Max:         *rentang.KelasMax,
+		}
+	}
+	return nil
+}
+
+func konstrainSiswa(err error) error {
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) {
+		return nil
+	}
+	if pgErr.Code == "23505" && pgErr.ConstraintName == "siswa_nisn_key" {
+		return ErrNISNSudahTerdaftar
+	}
+	if pgErr.Code == "23503" && pgErr.ConstraintName == "siswa_jenjang_id_fkey" {
+		return ErrJenjangTidakDitemukan
+	}
+	return nil
 }
 
 func (r *Repository) GetSiswa(ctx context.Context, id uuid.UUID) (Siswa, error) {

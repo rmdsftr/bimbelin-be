@@ -36,6 +36,7 @@ type repository interface {
 	HapusItemTagihan(ctx context.Context, id, itemID uuid.UUID) (DetailTagihan, error)
 	HapusTagihan(ctx context.Context, id uuid.UUID) error
 	CatatPembayaran(ctx context.Context, p PembayaranBaru) (DetailTagihan, error)
+	CekSiswa(ctx context.Context, id uuid.UUID) error
 }
 
 type Service struct {
@@ -401,6 +402,23 @@ func (s *Service) GetDetailTagihan(ctx context.Context, id uuid.UUID) (DetailTag
 		return DetailTagihan{}, err
 	}
 	return detail, nil
+}
+
+func (s *Service) GetListTagihanSiswa(ctx context.Context, siswaID uuid.UUID, p ListTagihanParams) ([]TagihanListItem, int64, error) {
+	f, err := buildTagihanFilter(p)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	if err := s.repo.CekSiswa(ctx, siswaID); err != nil {
+		if errors.Is(err, ErrSiswaTidakDitemukan) {
+			return nil, 0, httpx.NotFound("Siswa tidak ditemukan", err)
+		}
+		return nil, 0, err
+	}
+
+	f.SiswaID = &siswaID
+	return s.repo.GetListTagihan(ctx, f)
 }
 
 func buildTagihanFilter(p ListTagihanParams) (TagihanFilter, error) {

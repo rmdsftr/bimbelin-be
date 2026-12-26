@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"bimbelin/internal/platform/database/sqlc"
@@ -642,4 +644,143 @@ func ambilPenilaianSiswa(ctx context.Context, q *sqlc.Queries, penilaianID uuid.
 		Status:       string(ringkas.Status),
 		Komponen:     komponen,
 	}, nil
+}
+
+func (r *Repository) GetPenilaianSiswa(ctx context.Context, siswaID uuid.UUID, f PenilaianSiswaFilter) ([]PertemuanPenilaianSiswa, int64, error) {
+	tx, err := r.db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return nil, 0, fmt.Errorf("mulai transaksi list penilaian siswa: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	q := r.q.WithTx(tx)
+
+	ada, err := q.SiswaAdaUntukPenilaian(ctx, siswaID)
+	if err != nil {
+		return nil, 0, fmt.Errorf("cek siswa: %w", err)
+	}
+	if !ada {
+		return nil, 0, ErrSiswaTidakDitemukan
+	}
+
+	dari := tanggalOpsional(f.TanggalDari)
+	sampai := tanggalOpsional(f.TanggalSampai)
+
+	total, err := q.CountPertemuanPenilaianSiswa(ctx, sqlc.CountPertemuanPenilaianSiswaParams{
+		SiswaID:       siswaID,
+		MapelID:       f.MapelID,
+		TanggalDari:   dari,
+		TanggalSampai: sampai,
+	})
+	if err != nil {
+		return nil, 0, fmt.Errorf("hitung pertemuan penilaian siswa: %w", err)
+	}
+
+	pertemuanRows, err := q.ListPertemuanPenilaianSiswa(ctx, sqlc.ListPertemuanPenilaianSiswaParams{
+		SiswaID:       siswaID,
+		MapelID:       f.MapelID,
+		TanggalDari:   dari,
+		TanggalSampai: sampai,
+		UrutanAsc:     f.UrutanAsc,
+		Lim:           f.Paging.Limit(),
+		Off:           f.Paging.Offset(),
+	})
+	if err != nil {
+		return nil, 0, fmt.Errorf("ambil pertemuan penilaian siswa: %w", err)
+	}
+
+	var penilaianRows []sqlc.ListHasilPenilaianSiswaRow
+	var komponenRows []sqlc.ListKomponenHasilPenilaianSiswaRow
+	if len(pertemuanRows) > 0 {
+		ids := make([]uuid.UUID, 0, len(pertemuanRows))
+		for _, row := range pertemuanRows {
+			ids = append(ids, row.ID)
+		}
+
+		penilaianRows, err = q.ListHasilPenilaianSiswa(ctx, ids)
+		if err != nil {
+			return nil, 0, fmt.Errorf("ambil hasil penilaian siswa: %w", err)
+		}
+		komponenRows, err = q.ListKomponenHasilPenilaianSiswa(ctx, ids)
+		if err != nil {
+			return nil, 0, fmt.Errorf("ambil komponen hasil penilaian siswa: %w", err)
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, 0, fmt.Errorf("commit list penilaian siswa: %w", err)
+	}
+	return susunHasilPenilaian(pertemuanRows, penilaianRows, komponenRows), total, nil
+}
+
+func susunHasilPenilaian(pertemuanRows []sqlc.ListPertemuanPenilaianSiswaRow, penilaianRows []sqlc.ListHasilPenilaianSiswaRow, komponenRows []sqlc.ListKomponenHasilPenilaianSiswaRow) []PertemuanPenilaianSiswa {
+	materi := make(map[uuid.UUID][]MateriPenilaian, len(penilaianRows))
+	for _, k := range komponenRows {
+		list := materi[k.PenilaianID]
+		if n := len(list); n == 0 || list[n-1].MateriID != k.MateriID {
+			list = append(list, MateriPenilaian{
+				MateriID: k.MateriID,
+				Topik:    k.Topik,
+				Komponen: []HasilKomponen{},
+			})
+		}
+		akhir := &list[len(list)-1]
+		akhir.Komponen = append(akhir.Komponen, HasilKomponen{
+			KomponenID:   k.ID,
+			Urutan:       k.Urutan,
+			Komponen:     k.Komponen,
+			CapaianSiswa: k.CapaianSiswa,
+			Nilai:        k.Nilai,
+		})
+		materi[k.PenilaianID] = list
+	}
+
+	penilaian := make(map[uuid.UUID][]HasilPenilaian, len(pertemuanRows))
+	for _, p := range penilaianRows {
+		m := materi[p.ID]
+		if m == nil {
+			m = []MateriPenilaian{}
+		}
+		penilaian[p.PertemuanSiswaID] = append(penilaian[p.PertemuanSiswaID], HasilPenilaian{
+			PenilaianID:  p.ID,
+			TutorID:      p.TutorID,
+			NamaTutor:    p.Nama,
+			CatatanTutor: p.CatatanTutor,
+			CreatedAt:    p.CreatedAt.Time,
+			UpdatedAt:    p.UpdatedAt.Time,
+			Materi:       m,
+		})
+	}
+
+	list := make([]PertemuanPenilaianSiswa, 0, len(pertemuanRows))
+	for _, row := range pertemuanRows {
+		mulai := int(row.JamMulai.Microseconds / 60_000_000)
+		p := penilaian[row.ID]
+		if p == nil {
+			p = []HasilPenilaian{}
+		}
+		list = append(list, PertemuanPenilaianSiswa{
+			PertemuanSiswaID: row.ID,
+			PertemuanID:      row.PertemuanID,
+			Tanggal:          row.Tanggal.Time.Format("2006-01-02"),
+			JamMulai:         formatJam(mulai),
+			JamSelesai:       formatJam(mulai + int(row.DurasiMenit)),
+			MapelID:          row.MapelID,
+			NamaMapel:        row.NamaMapel,
+			SudahDilaporkan:  row.SudahDilaporkan,
+			Penilaian:        p,
+		})
+	}
+	return list
+}
+
+func tanggalOpsional(t *time.Time) pgtype.Date {
+	if t == nil {
+		return pgtype.Date{}
+	}
+	return pgtype.Date{Time: *t, Valid: true}
+}
+
+func formatJam(menit int) string {
+	return fmt.Sprintf("%02d:%02d", menit/60, menit%60)
 }

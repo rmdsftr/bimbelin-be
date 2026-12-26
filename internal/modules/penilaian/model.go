@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"bimbelin/internal/platform/pagination"
 )
 
 var ErrPertemuanSiswaTidakDitemukan = errors.New("pertemuan siswa tidak ditemukan")
@@ -19,6 +21,7 @@ var ErrBukanPemilikPenilaian = errors.New("bukan pemilik penilaian")
 var ErrPenilaianFinal = errors.New("penilaian sudah final")
 var ErrBelumAbsensi = errors.New("pertemuan belum diabsen")
 var ErrSiswaTidakHadir = errors.New("siswa tidak hadir")
+var ErrSiswaTidakDitemukan = errors.New("siswa tidak ditemukan")
 
 type MateriTidakValid struct {
 	ID int64
@@ -207,4 +210,56 @@ type KehadiranInput struct {
 type KehadiranSiswa struct {
 	SiswaID uuid.UUID
 	Hadir   bool
+}
+
+type ListPenilaianSiswaParams struct {
+	MapelID       string
+	TanggalDari   string
+	TanggalSampai string
+	Urutan        string
+	Paging        pagination.Params
+}
+
+type PenilaianSiswaFilter struct {
+	MapelID       *int64
+	TanggalDari   *time.Time
+	TanggalSampai *time.Time
+	UrutanAsc     bool
+	Paging        pagination.Params
+}
+
+type PertemuanPenilaianSiswa struct {
+	PertemuanSiswaID uuid.UUID        `json:"pertemuan_siswa_id"`
+	PertemuanID      uuid.UUID        `json:"pertemuan_id"`
+	Tanggal          string           `json:"tanggal"`
+	JamMulai         string           `json:"jam_mulai"`
+	JamSelesai       string           `json:"jam_selesai"`
+	MapelID          int64            `json:"mapel_id"`
+	NamaMapel        string           `json:"nama_mapel"`
+	SudahDilaporkan  bool             `json:"sudah_dilaporkan"`
+	Penilaian        []HasilPenilaian `json:"penilaian"`
+}
+
+type HasilPenilaian struct {
+	PenilaianID  uuid.UUID         `json:"penilaian_id"`
+	TutorID      uuid.UUID         `json:"tutor_id"`
+	NamaTutor    string            `json:"nama_tutor"`
+	CatatanTutor *string           `json:"catatan_tutor"`
+	CreatedAt    time.Time         `json:"created_at"`
+	UpdatedAt    time.Time         `json:"updated_at"`
+	Materi       []MateriPenilaian `json:"materi"`
+}
+
+type MateriPenilaian struct {
+	MateriID int64           `json:"materi_id"`
+	Topik    string          `json:"topik"`
+	Komponen []HasilKomponen `json:"komponen"`
+}
+
+type HasilKomponen struct {
+	KomponenID   uuid.UUID `json:"komponen_id"`
+	Urutan       int16     `json:"urutan"`
+	Komponen     string    `json:"komponen"`
+	CapaianSiswa *string   `json:"capaian_siswa"`
+	Nilai        *int16    `json:"nilai"`
 }

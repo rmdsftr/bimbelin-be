@@ -4,6 +4,13 @@ SELECT id AS user_id, web_session_id, role, is_active FROM users WHERE id=$1;
 -- name: GetUserProfile :one
 SELECT id, nama, email, role, foto FROM users WHERE id = $1;
 
+-- name: GetDetailUser :one
+SELECT id, nama, email, role, foto, no_hp, nama_bank, no_rekening, is_active,
+       (password IS NOT NULL)::boolean AS punya_password,
+       (google_id IS NOT NULL)::boolean AS google_terhubung,
+       last_login_at, created_at, updated_at
+FROM users WHERE id = $1;
+
 -- name: GetUserIdentityByEmail :one
 SELECT id, nama, password AS password_hash, google_id, role, is_active FROM users WHERE LOWER(email) = LOWER(@email);
 
@@ -47,6 +54,31 @@ AND (sqlc.narg(is_active)::boolean IS NULL OR is_active = sqlc.narg(is_active)::
 INSERT INTO users (id, nama, email, role, no_hp, nama_bank, no_rekening)
 VALUES (@id, @nama, @email, @role, sqlc.narg(no_hp), sqlc.narg(nama_bank), sqlc.narg(no_rekening))
 RETURNING id, nama, email, role, foto, is_active;
+
+-- name: LockStatusUser :one
+SELECT is_active FROM users WHERE id = $1 FOR NO KEY UPDATE;
+
+-- name: PertemuanTerjadwalTutor :one
+SELECT m.nama_mapel, p.tanggal
+FROM pertemuan_tutor pt
+JOIN pertemuan p ON p.id = pt.pertemuan_id
+JOIN mapel m ON m.id = p.mapel_id
+WHERE pt.tutor_id = $1 AND p.status = 'terjadwal'
+ORDER BY p.tanggal, p.jam_mulai, p.id
+LIMIT 1;
+
+-- name: UbahStatusUser :exec
+UPDATE users SET
+    is_active = @is_active::boolean,
+    web_session_id = CASE WHEN @is_active::boolean THEN web_session_id ELSE NULL END
+WHERE id = @id::uuid;
+
+-- name: UbahRoleUser :exec
+UPDATE users SET role = @role::role_enum, web_session_id = NULL
+WHERE id = @id::uuid AND role <> @role::role_enum;
+
+-- name: DeleteUser :execrows
+DELETE FROM users WHERE id = $1;
 
 -- name: RingkasanUsers :one
 SELECT

@@ -219,6 +219,7 @@ type TagihanFilter struct {
 	StatusPembayaran []string
 	Search           *string
 	UrutanAsc        bool
+	SiswaID          *uuid.UUID
 	Paging           pagination.Params
 }
 

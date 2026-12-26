@@ -168,6 +168,18 @@ func (q *Queries) CreateTarifSiswa(ctx context.Context, arg CreateTarifSiswaPara
 	return i, err
 }
 
+const deleteSiswa = `-- name: DeleteSiswa :execrows
+DELETE FROM siswa WHERE id = $1
+`
+
+func (q *Queries) DeleteSiswa(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteSiswa, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteTarifSiswa = `-- name: DeleteTarifSiswa :execrows
 DELETE FROM tarif_siswa WHERE id = $1
 `
@@ -398,6 +410,55 @@ func (q *Queries) ListTarifSiswa(ctx context.Context, siswaID uuid.UUID) ([]List
 	return items, nil
 }
 
+const lockSiswaUntukUbah = `-- name: LockSiswaUntukUbah :one
+SELECT jenjang_id, kelas FROM siswa WHERE id = $1 FOR NO KEY UPDATE
+`
+
+type LockSiswaUntukUbahRow struct {
+	JenjangID int64 `json:"jenjang_id"`
+	Kelas     int16 `json:"kelas"`
+}
+
+func (q *Queries) LockSiswaUntukUbah(ctx context.Context, id uuid.UUID) (LockSiswaUntukUbahRow, error) {
+	row := q.db.QueryRow(ctx, lockSiswaUntukUbah, id)
+	var i LockSiswaUntukUbahRow
+	err := row.Scan(&i.JenjangID, &i.Kelas)
+	return i, err
+}
+
+const lockStatusSiswa = `-- name: LockStatusSiswa :one
+SELECT is_active FROM siswa WHERE id = $1 FOR NO KEY UPDATE
+`
+
+func (q *Queries) LockStatusSiswa(ctx context.Context, id uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, lockStatusSiswa, id)
+	var is_active bool
+	err := row.Scan(&is_active)
+	return is_active, err
+}
+
+const pertemuanTerjadwalSiswa = `-- name: PertemuanTerjadwalSiswa :one
+SELECT m.nama_mapel, p.tanggal
+FROM pertemuan_siswa ps
+JOIN pertemuan p ON p.id = ps.pertemuan_id
+JOIN mapel m ON m.id = p.mapel_id
+WHERE ps.siswa_id = $1 AND p.status = 'terjadwal'
+ORDER BY p.tanggal, p.jam_mulai, p.id
+LIMIT 1
+`
+
+type PertemuanTerjadwalSiswaRow struct {
+	NamaMapel string      `json:"nama_mapel"`
+	Tanggal   pgtype.Date `json:"tanggal"`
+}
+
+func (q *Queries) PertemuanTerjadwalSiswa(ctx context.Context, siswaID uuid.UUID) (PertemuanTerjadwalSiswaRow, error) {
+	row := q.db.QueryRow(ctx, pertemuanTerjadwalSiswa, siswaID)
+	var i PertemuanTerjadwalSiswaRow
+	err := row.Scan(&i.NamaMapel, &i.Tanggal)
+	return i, err
+}
+
 const ringkasanSiswa = `-- name: RingkasanSiswa :one
 SELECT
     COUNT(*) AS total_siswa,
@@ -428,6 +489,128 @@ func (q *Queries) SiswaAda(ctx context.Context, id uuid.UUID) (bool, error) {
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const ubahStatusSiswa = `-- name: UbahStatusSiswa :exec
+UPDATE siswa SET is_active = $1::boolean WHERE id = $2::uuid
+`
+
+type UbahStatusSiswaParams struct {
+	IsActive bool      `json:"is_active"`
+	ID       uuid.UUID `json:"id"`
+}
+
+func (q *Queries) UbahStatusSiswa(ctx context.Context, arg UbahStatusSiswaParams) error {
+	_, err := q.db.Exec(ctx, ubahStatusSiswa, arg.IsActive, arg.ID)
+	return err
+}
+
+const updateSiswa = `-- name: UpdateSiswa :one
+WITH u AS (
+    UPDATE siswa s SET
+        nisn = CASE WHEN $1::boolean THEN $2::varchar ELSE s.nisn END,
+        nama_siswa = CASE WHEN $3::boolean THEN $4::varchar ELSE s.nama_siswa END,
+        jenjang_id = CASE WHEN $5::boolean THEN $6::bigint ELSE s.jenjang_id END,
+        kelas = CASE WHEN $7::boolean THEN $8::smallint ELSE s.kelas END,
+        sekolah = CASE WHEN $9::boolean THEN $10::varchar ELSE s.sekolah END,
+        nama_wali = CASE WHEN $11::boolean THEN $12::varchar ELSE s.nama_wali END,
+        no_hp_wali = CASE WHEN $13::boolean THEN $14::varchar ELSE s.no_hp_wali END,
+        email_wali = CASE WHEN $15::boolean THEN $16::varchar ELSE s.email_wali END,
+        alamat = CASE WHEN $17::boolean THEN $18::text ELSE s.alamat END,
+        catatan = CASE WHEN $19::boolean THEN $20::text ELSE s.catatan END
+    WHERE s.id = $21::uuid
+    RETURNING s.id, s.nisn, s.nama_siswa, s.jenjang_id, s.kelas, s.sekolah, s.nama_wali, s.no_hp_wali, s.email_wali, s.alamat, s.catatan, s.is_active, s.created_at, s.updated_at
+)
+SELECT u.id, u.nisn, u.nama_siswa, u.jenjang_id, j.nama_jenjang, u.kelas, u.sekolah, u.nama_wali, u.no_hp_wali, u.email_wali, u.alamat, u.catatan, u.is_active, u.created_at, u.updated_at
+FROM u
+JOIN jenjang j ON j.id = u.jenjang_id
+`
+
+type UpdateSiswaParams struct {
+	SetNisn      bool      `json:"set_nisn"`
+	Nisn         *string   `json:"nisn"`
+	SetNamaSiswa bool      `json:"set_nama_siswa"`
+	NamaSiswa    string    `json:"nama_siswa"`
+	SetJenjang   bool      `json:"set_jenjang"`
+	JenjangID    int64     `json:"jenjang_id"`
+	SetKelas     bool      `json:"set_kelas"`
+	Kelas        int16     `json:"kelas"`
+	SetSekolah   bool      `json:"set_sekolah"`
+	Sekolah      string    `json:"sekolah"`
+	SetNamaWali  bool      `json:"set_nama_wali"`
+	NamaWali     *string   `json:"nama_wali"`
+	SetNoHpWali  bool      `json:"set_no_hp_wali"`
+	NoHpWali     *string   `json:"no_hp_wali"`
+	SetEmailWali bool      `json:"set_email_wali"`
+	EmailWali    *string   `json:"email_wali"`
+	SetAlamat    bool      `json:"set_alamat"`
+	Alamat       *string   `json:"alamat"`
+	SetCatatan   bool      `json:"set_catatan"`
+	Catatan      *string   `json:"catatan"`
+	ID           uuid.UUID `json:"id"`
+}
+
+type UpdateSiswaRow struct {
+	ID          uuid.UUID          `json:"id"`
+	Nisn        *string            `json:"nisn"`
+	NamaSiswa   string             `json:"nama_siswa"`
+	JenjangID   int64              `json:"jenjang_id"`
+	NamaJenjang string             `json:"nama_jenjang"`
+	Kelas       int16              `json:"kelas"`
+	Sekolah     string             `json:"sekolah"`
+	NamaWali    *string            `json:"nama_wali"`
+	NoHpWali    *string            `json:"no_hp_wali"`
+	EmailWali   *string            `json:"email_wali"`
+	Alamat      *string            `json:"alamat"`
+	Catatan     *string            `json:"catatan"`
+	IsActive    bool               `json:"is_active"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
+func (q *Queries) UpdateSiswa(ctx context.Context, arg UpdateSiswaParams) (UpdateSiswaRow, error) {
+	row := q.db.QueryRow(ctx, updateSiswa,
+		arg.SetNisn,
+		arg.Nisn,
+		arg.SetNamaSiswa,
+		arg.NamaSiswa,
+		arg.SetJenjang,
+		arg.JenjangID,
+		arg.SetKelas,
+		arg.Kelas,
+		arg.SetSekolah,
+		arg.Sekolah,
+		arg.SetNamaWali,
+		arg.NamaWali,
+		arg.SetNoHpWali,
+		arg.NoHpWali,
+		arg.SetEmailWali,
+		arg.EmailWali,
+		arg.SetAlamat,
+		arg.Alamat,
+		arg.SetCatatan,
+		arg.Catatan,
+		arg.ID,
+	)
+	var i UpdateSiswaRow
+	err := row.Scan(
+		&i.ID,
+		&i.Nisn,
+		&i.NamaSiswa,
+		&i.JenjangID,
+		&i.NamaJenjang,
+		&i.Kelas,
+		&i.Sekolah,
+		&i.NamaWali,
+		&i.NoHpWali,
+		&i.EmailWali,
+		&i.Alamat,
+		&i.Catatan,
+		&i.IsActive,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const updateTarifSiswa = `-- name: UpdateTarifSiswa :one

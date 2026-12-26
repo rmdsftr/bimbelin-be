@@ -48,6 +48,7 @@ WHERE (sqlc.narg(tanggal_dari)::date IS NULL OR h.tanggal >= sqlc.narg(tanggal_d
   AND (sqlc.narg(tanggal_sampai)::date IS NULL OR h.tanggal <= sqlc.narg(tanggal_sampai)::date)
   AND (sqlc.narg(status)::text[] IS NULL OR h.status::text = ANY(sqlc.narg(status)::text[]))
   AND (sqlc.narg(status_pembayaran)::text[] IS NULL OR v.status_pembayaran = ANY(sqlc.narg(status_pembayaran)::text[]))
+  AND (sqlc.narg(tutor_id)::uuid IS NULL OR h.tutor_id = sqlc.narg(tutor_id)::uuid)
   AND (sqlc.narg(search)::text IS NULL
     OR u.nama ILIKE '%' || sqlc.narg(search)::text || '%'
     OR h.nomor ILIKE '%' || sqlc.narg(search)::text || '%')
@@ -68,6 +69,7 @@ WHERE (sqlc.narg(tanggal_dari)::date IS NULL OR h.tanggal >= sqlc.narg(tanggal_d
   AND (sqlc.narg(tanggal_sampai)::date IS NULL OR h.tanggal <= sqlc.narg(tanggal_sampai)::date)
   AND (sqlc.narg(status)::text[] IS NULL OR h.status::text = ANY(sqlc.narg(status)::text[]))
   AND (sqlc.narg(status_pembayaran)::text[] IS NULL OR v.status_pembayaran = ANY(sqlc.narg(status_pembayaran)::text[]))
+  AND (sqlc.narg(tutor_id)::uuid IS NULL OR h.tutor_id = sqlc.narg(tutor_id)::uuid)
   AND (sqlc.narg(search)::text IS NULL
     OR u.nama ILIKE '%' || sqlc.narg(search)::text || '%'
     OR h.nomor ILIKE '%' || sqlc.narg(search)::text || '%');
