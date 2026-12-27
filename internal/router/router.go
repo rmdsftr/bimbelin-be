@@ -43,7 +43,7 @@ func New(db *pgxpool.Pool, rdb *redis.Client, cfg config.Config) http.Handler {
 	masterSvc := master.NewService(master.NewRepository(db, q))
 	siswaSvc := siswa.NewService(siswa.NewRepository(db, q))
 	tutoringSvc := tutoring.NewService(tutoring.NewRepository(db, q))
-	pertemuanSvc := pertemuan.NewService(pertemuan.NewRepository(db, q, r2))
+	pertemuanSvc := pertemuan.NewService(pertemuan.NewRepository(db, q), r2)
 	penilaianSvc := penilaian.NewService(penilaian.NewRepository(db, q))
 	tagihanSvc := tagihan.NewService(tagihan.NewRepository(db, q))
 	honorSvc := honor.NewService(honor.NewRepository(db, q))

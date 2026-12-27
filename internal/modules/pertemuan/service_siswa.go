@@ -1,0 +1,166 @@
+package pertemuan
+
+import (
+	"context"
+	"slices"
+
+	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
+)
+
+type siswaRepository interface {
+	LockCalonSiswa(ctx context.Context, mapelID int64, ids []uuid.UUID) ([]CalonSiswa, error)
+	CariBentrokSiswa(ctx context.Context, ids []uuid.UUID, j JadwalPertemuan) (BentrokJadwal, bool, error)
+	ListSiswaID(ctx context.Context, pertemuanID uuid.UUID) ([]uuid.UUID, error)
+	TambahSiswa(ctx context.Context, pertemuanID uuid.UUID, siswa []SiswaBaru) error
+	GetSiswaUntukUbah(ctx context.Context, pertemuanID, siswaID uuid.UUID) (SiswaUntukUbah, error)
+	UbahSiswa(ctx context.Context, s SiswaUntukUbah, u UbahSiswa) error
+	GetSiswaUntukHapus(ctx context.Context, pertemuanID, siswaID uuid.UUID) (SiswaUntukHapus, error)
+	HapusSiswa(ctx context.Context, s SiswaUntukHapus) error
+}
+
+func (s *Service) TambahSiswaPertemuan(ctx context.Context, id uuid.UUID, siswaIDs []uuid.UUID) (DataDetail, error) {
+	return s.ubahPertemuan(ctx, "tambah siswa pertemuan", id, func(tx repository, p PertemuanTerkunci) error {
+		if err := cekMasihTerjadwal(p.Status); err != nil {
+			return err
+		}
+
+		terdaftar, err := tx.ListSiswaID(ctx, id)
+		if err != nil {
+			return err
+		}
+		calon, err := tx.LockCalonSiswa(ctx, p.MapelID, siswaIDs)
+		if err != nil {
+			return err
+		}
+		siswa, err := pilihSiswa(siswaIDs, calon, terdaftar)
+		if err != nil {
+			return err
+		}
+		if len(terdaftar)+len(siswa) > maksSiswa {
+			return ErrSiswaMelebihiBatas
+		}
+		if err := cekBentrokSiswa(ctx, tx, siswaIDs, p.JadwalPertemuan); err != nil {
+			return err
+		}
+
+		if err := tx.TambahSiswa(ctx, id, siswa); err != nil {
+			return err
+		}
+		if err := tx.ResetAbsensi(ctx, id); err != nil {
+			return err
+		}
+		return tx.HitungRingkasan(ctx, id)
+	})
+}
+
+func (s *Service) UbahSiswaPertemuan(ctx context.Context, u UbahSiswa) (DataDetail, error) {
+	return s.ubahPertemuan(ctx, "ubah siswa pertemuan", u.PertemuanID, func(tx repository, p PertemuanTerkunci) error {
+		if p.Status == statusBatal {
+			return ErrPertemuanBatal
+		}
+
+		siswa, err := tx.GetSiswaUntukUbah(ctx, u.PertemuanID, u.SiswaID)
+		if err != nil {
+			return err
+		}
+		if siswa.SudahDitagih {
+			return &SiswaSudahDitagih{Nama: siswa.Nama}
+		}
+		sesuai, err := biayaSesuaiKehadiran(u, siswa)
+		if err != nil {
+			return err
+		}
+
+		if err := tx.UbahSiswa(ctx, siswa, sesuai); err != nil {
+			return err
+		}
+		return tx.HitungRingkasan(ctx, u.PertemuanID)
+	})
+}
+
+func (s *Service) HapusSiswaPertemuan(ctx context.Context, id, siswaID uuid.UUID) (DataDetail, error) {
+	return s.ubahPertemuan(ctx, "hapus siswa pertemuan", id, func(tx repository, p PertemuanTerkunci) error {
+		if err := cekMasihTerjadwal(p.Status); err != nil {
+			return err
+		}
+
+		siswa, err := tx.GetSiswaUntukHapus(ctx, id, siswaID)
+		if err != nil {
+			return err
+		}
+		if siswa.SudahDitagih {
+			return &SiswaSudahDitagih{Nama: siswa.Nama}
+		}
+		if siswa.SudahDinilai {
+			return &SiswaSudahDinilai{Nama: siswa.Nama}
+		}
+		if siswa.JumlahSiswa <= 1 {
+			return ErrSiswaTerakhir
+		}
+
+		if err := tx.HapusSiswa(ctx, siswa); err != nil {
+			return err
+		}
+		return tx.HitungRingkasan(ctx, id)
+	})
+}
+
+func pilihSiswa(ids []uuid.UUID, calon []CalonSiswa, terdaftar []uuid.UUID) ([]SiswaBaru, error) {
+	data := make(map[uuid.UUID]CalonSiswa, len(calon))
+	for _, c := range calon {
+		data[c.ID] = c
+	}
+
+	siswa := make([]SiswaBaru, 0, len(ids))
+	for _, id := range ids {
+		c, ok := data[id]
+		if !ok {
+			return nil, &SiswaTidakDitemukan{ID: id}
+		}
+		if slices.Contains(terdaftar, id) {
+			return nil, &SiswaSudahAda{Nama: c.Nama}
+		}
+		if !c.Aktif {
+			return nil, &SiswaNonaktif{Nama: c.Nama}
+		}
+		if c.Tarif == nil {
+			return nil, &SiswaTanpaTarif{Nama: c.Nama}
+		}
+		siswa = append(siswa, SiswaBaru{ID: uuid.New(), SiswaID: id, Nama: c.Nama, Tarif: *c.Tarif})
+	}
+	return siswa, nil
+}
+
+func jumlahTarif(siswa []SiswaBaru) decimal.Decimal {
+	total := decimal.Zero
+	for _, s := range siswa {
+		total = total.Add(s.Tarif)
+	}
+	return total
+}
+
+func biayaSesuaiKehadiran(u UbahSiswa, s SiswaUntukUbah) (UbahSiswa, error) {
+	if !s.Hadir {
+		if u.SetBiayaTambahan && !u.BiayaTambahan.IsZero() {
+			return UbahSiswa{}, &BiayaSaatTidakHadir{Nama: s.Nama}
+		}
+		u.SetBiayaTambahan = true
+		u.BiayaTambahan = decimal.Zero
+	}
+	if u.SetBiayaTambahan && s.Tarif.Add(u.BiayaTambahan).IsNegative() {
+		return UbahSiswa{}, &BiayaMelebihiTarif{Nama: s.Nama, Tarif: s.Tarif}
+	}
+	return u, nil
+}
+
+func cekBentrokSiswa(ctx context.Context, tx repository, ids []uuid.UUID, j JadwalPertemuan) error {
+	bentrok, ada, err := tx.CariBentrokSiswa(ctx, ids, j)
+	if err != nil {
+		return err
+	}
+	if ada {
+		return jadwalBentrok("siswa", bentrok)
+	}
+	return nil
+}

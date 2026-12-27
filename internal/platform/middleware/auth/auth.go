@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"bimbelin/internal/platform/httpx"
+	"bimbelin/internal/platform/identity"
 )
 
 type contextKey struct{}
@@ -78,10 +79,7 @@ func FromContext(ctx context.Context) (Payload, bool) {
 	return p, ok
 }
 
-type Actor struct {
-	UserID  uuid.UUID
-	IsOwner bool
-}
+type Actor = identity.Actor
 
 func CurrentUser(r *http.Request) (Actor, error) {
 	p, ok := FromContext(r.Context())

@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+
+	"github.com/google/uuid"
 )
 
 const maxBodyBytes = 1 << 20
@@ -69,6 +71,14 @@ func PathInt64(r *http.Request, key string) (int64, error) {
 		return 0, BadRequest(fmt.Sprintf("Path %s tidak valid", key), err)
 	}
 	return n, nil
+}
+
+func PathUUID(r *http.Request, key string) (uuid.UUID, error) {
+	id, err := uuid.Parse(r.PathValue(key))
+	if err != nil {
+		return uuid.Nil, BadRequest(fmt.Sprintf("Path %s tidak valid", key), err)
+	}
+	return id, nil
 }
 
 func QueryInt(r *http.Request, key string, fallback int) (int, error) {
