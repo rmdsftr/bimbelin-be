@@ -2,6 +2,7 @@ package master
 
 import (
 	"bimbelin/internal/platform/httpx"
+	"bimbelin/internal/platform/middleware/auth"
 	"bimbelin/internal/platform/optional"
 	"bimbelin/internal/platform/pagination"
 	"context"
@@ -26,11 +27,11 @@ type repository interface {
 	UpdateMapel(ctx context.Context, id int64, m UpdateMapel) error
 	DeleteMapel(ctx context.Context, id int64) (bool, error)
 	AktifkanMapel(ctx context.Context, id int64) error
-	CreateMateri(ctx context.Context, a Aktor, m CreateMateri) error
+	CreateMateri(ctx context.Context, a auth.Actor, m CreateMateri) error
 	GetListMateri(ctx context.Context, f MateriFilter) ([]Materi, int64, error)
-	UpdateMateri(ctx context.Context, a Aktor, id int64, m UpdateMateri) error
-	DeleteMateri(ctx context.Context, a Aktor, id int64) error
-	UpdateUrutanMateri(ctx context.Context, a Aktor, u UpdateUrutanMateri) error
+	UpdateMateri(ctx context.Context, a auth.Actor, id int64, m UpdateMateri) error
+	DeleteMateri(ctx context.Context, a auth.Actor, id int64) error
+	UpdateUrutanMateri(ctx context.Context, a auth.Actor, u UpdateUrutanMateri) error
 }
 
 type Service struct {
@@ -299,7 +300,7 @@ func (s *Service) DeleteMapel(ctx context.Context, id int64) (bool, error) {
 	return softDelete, nil
 }
 
-func (s *Service) CreateMateri(ctx context.Context, a Aktor, m CreateMateri) error {
+func (s *Service) CreateMateri(ctx context.Context, a auth.Actor, m CreateMateri) error {
 	if m.MapelID < 1 {
 		return httpx.BadRequest("Mapel wajib dipilih", nil)
 	}
@@ -340,7 +341,7 @@ func (s *Service) CreateMateri(ctx context.Context, a Aktor, m CreateMateri) err
 	return nil
 }
 
-func (s *Service) GetListMateri(ctx context.Context, a Aktor, p ListMateriParams) ([]Materi, int64, error) {
+func (s *Service) GetListMateri(ctx context.Context, a auth.Actor, p ListMateriParams) ([]Materi, int64, error) {
 	f := MateriFilter{Paging: p.Paging}
 	if !a.IsOwner {
 		f.TutorID = &a.UserID
@@ -389,7 +390,7 @@ func validasiTopik(topik string) (string, error) {
 	return topik, nil
 }
 
-func (s *Service) UpdateMateri(ctx context.Context, a Aktor, id int64, m UpdateMateri) error {
+func (s *Service) UpdateMateri(ctx context.Context, a auth.Actor, id int64, m UpdateMateri) error {
 	if !m.Topik.Set && !m.Deskripsi.Set {
 		return httpx.BadRequest("Tidak ada data yang diubah", nil)
 	}
@@ -428,7 +429,7 @@ func (s *Service) UpdateMateri(ctx context.Context, a Aktor, id int64, m UpdateM
 	return nil
 }
 
-func (s *Service) DeleteMateri(ctx context.Context, a Aktor, id int64) error {
+func (s *Service) DeleteMateri(ctx context.Context, a auth.Actor, id int64) error {
 	if err := s.repo.DeleteMateri(ctx, a, id); err != nil {
 		switch {
 		case errors.Is(err, ErrMateriTidakDitemukan):
@@ -445,7 +446,7 @@ func (s *Service) DeleteMateri(ctx context.Context, a Aktor, id int64) error {
 	return nil
 }
 
-func (s *Service) UpdateUrutanMateri(ctx context.Context, a Aktor, u UpdateUrutanMateri) error {
+func (s *Service) UpdateUrutanMateri(ctx context.Context, a auth.Actor, u UpdateUrutanMateri) error {
 	if u.MapelID < 1 {
 		return httpx.BadRequest("Mapel wajib dipilih", nil)
 	}

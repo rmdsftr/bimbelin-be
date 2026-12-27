@@ -1,5 +1,5 @@
 run:
-	go run ./cmd/api
+	go run -tags noasm ./cmd/api
 
 migrate-up:
 	go run ./cmd/migrate up

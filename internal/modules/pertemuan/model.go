@@ -369,11 +369,6 @@ type DetailTutor struct {
 	TotalHonor       decimal.Decimal `json:"total_honor"`
 }
 
-type Aktor struct {
-	UserID  uuid.UUID
-	IsOwner bool
-}
-
 type DetailPertemuanUntukTutor struct {
 	Pertemuan   InfoPertemuanUntukTutor `json:"pertemuan"`
 	Progres     Progres                 `json:"progres"`

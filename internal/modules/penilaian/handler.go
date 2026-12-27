@@ -12,11 +12,11 @@ import (
 )
 
 type service interface {
-	CreatePenilaian(ctx context.Context, a Aktor, body CreatePenilaianRequest) (Penilaian, error)
-	GetPenilaianPertemuan(ctx context.Context, a Aktor, pertemuanID uuid.UUID) ([]SiswaPenilaian, error)
-	UbahKomponenPenilaian(ctx context.Context, a Aktor, penilaianID uuid.UUID, body UbahKomponenRequest) (PenilaianSiswa, error)
-	SimpanPenilaianSiswa(ctx context.Context, a Aktor, penilaianID uuid.UUID, body SimpanPenilaianRequest) (SiswaPenilaian, error)
-	SimpanKehadiran(ctx context.Context, a Aktor, pertemuanID uuid.UUID, body SimpanKehadiranRequest) ([]SiswaPenilaian, error)
+	CreatePenilaian(ctx context.Context, a auth.Actor, body CreatePenilaianRequest) (Penilaian, error)
+	GetPenilaianPertemuan(ctx context.Context, a auth.Actor, pertemuanID uuid.UUID) ([]SiswaPenilaian, error)
+	UbahKomponenPenilaian(ctx context.Context, a auth.Actor, penilaianID uuid.UUID, body UbahKomponenRequest) (PenilaianSiswa, error)
+	SimpanPenilaianSiswa(ctx context.Context, a auth.Actor, penilaianID uuid.UUID, body SimpanPenilaianRequest) (SiswaPenilaian, error)
+	SimpanKehadiran(ctx context.Context, a auth.Actor, pertemuanID uuid.UUID, body SimpanKehadiranRequest) ([]SiswaPenilaian, error)
 	GetPenilaianSiswa(ctx context.Context, siswaID uuid.UUID, p ListPenilaianSiswaParams) ([]PertemuanPenilaianSiswa, int64, error)
 }
 
@@ -31,7 +31,7 @@ func NewHandler(svc service) *Handler {
 }
 
 func (h *Handler) CreatePenilaian(w http.ResponseWriter, r *http.Request) {
-	a, err := aktorDari(r)
+	actor, err := auth.CurrentUser(r)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -43,7 +43,7 @@ func (h *Handler) CreatePenilaian(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	created, err := h.svc.CreatePenilaian(r.Context(), a, body)
+	created, err := h.svc.CreatePenilaian(r.Context(), actor, body)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -59,13 +59,13 @@ func (h *Handler) ListPenilaianPertemuan(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	a, err := aktorDari(r)
+	actor, err := auth.CurrentUser(r)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
 
-	list, err := h.svc.GetPenilaianPertemuan(r.Context(), a, pertemuanID)
+	list, err := h.svc.GetPenilaianPertemuan(r.Context(), actor, pertemuanID)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -81,7 +81,7 @@ func (h *Handler) UbahKomponenPenilaian(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	a, err := aktorDari(r)
+	actor, err := auth.CurrentUser(r)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -93,7 +93,7 @@ func (h *Handler) UbahKomponenPenilaian(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	hasil, err := h.svc.UbahKomponenPenilaian(r.Context(), a, penilaianID, body)
+	hasil, err := h.svc.UbahKomponenPenilaian(r.Context(), actor, penilaianID, body)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -109,7 +109,7 @@ func (h *Handler) SimpanPenilaianSiswa(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	a, err := aktorDari(r)
+	actor, err := auth.CurrentUser(r)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -121,7 +121,7 @@ func (h *Handler) SimpanPenilaianSiswa(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	hasil, err := h.svc.SimpanPenilaianSiswa(r.Context(), a, penilaianID, body)
+	hasil, err := h.svc.SimpanPenilaianSiswa(r.Context(), actor, penilaianID, body)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -137,7 +137,7 @@ func (h *Handler) SimpanKehadiran(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	a, err := aktorDari(r)
+	actor, err := auth.CurrentUser(r)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -149,7 +149,7 @@ func (h *Handler) SimpanKehadiran(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	hasil, err := h.svc.SimpanKehadiran(r.Context(), a, pertemuanID, body)
+	hasil, err := h.svc.SimpanKehadiran(r.Context(), actor, pertemuanID, body)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -185,16 +185,4 @@ func (h *Handler) ListPenilaianSiswa(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httpx.WriteResponse(w, http.StatusOK, "List penilaian siswa berhasil diambil", pagination.NewPage(items, total, paging))
-}
-
-func aktorDari(r *http.Request) (Aktor, error) {
-	p, ok := auth.FromContext(r.Context())
-	if !ok {
-		return Aktor{}, httpx.Unauthorized("Kamu belum login", nil)
-	}
-	userID, err := uuid.Parse(p.UserID)
-	if err != nil {
-		return Aktor{}, httpx.Unauthorized("Token tidak valid", err)
-	}
-	return Aktor{UserID: userID, IsOwner: p.Role == auth.RoleOwner}, nil
 }

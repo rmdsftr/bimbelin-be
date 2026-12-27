@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"math"
 	"net/http"
+	"strconv"
 )
 
 type ResponseEnvelope struct {
@@ -42,6 +44,11 @@ func WriteResponse(w http.ResponseWriter, code int, msg string, data any) {
 }
 
 func WriteError(w http.ResponseWriter, r *http.Request, err error) {
+	var ae *AppError
+	if errors.As(err, &ae) && ae.RetryAfter > 0 {
+		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(ae.RetryAfter.Seconds()))))
+	}
+
 	code, body := susunError(r, err)
 	Write(w, code, body)
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"bimbelin/internal/platform/httpx"
+	"bimbelin/internal/platform/middleware/auth"
 )
 
 const (
@@ -178,7 +179,7 @@ func validasiPenyesuaian(penyesuaian decimal.Decimal) error {
 	return nil
 }
 
-func (s *Service) GetDetailHonor(ctx context.Context, a Aktor, id uuid.UUID) (DetailHonor, error) {
+func (s *Service) GetDetailHonor(ctx context.Context, a auth.Actor, id uuid.UUID) (DetailHonor, error) {
 	detail, err := s.repo.GetDetailHonor(ctx, id)
 	if errors.Is(err, ErrHonorTidakDitemukan) {
 		return DetailHonor{}, httpx.NotFound("Honor tidak ditemukan", err)
@@ -414,7 +415,7 @@ func (s *Service) GetListHonor(ctx context.Context, p ListHonorParams) ([]HonorL
 	return s.repo.GetListHonor(ctx, f)
 }
 
-func (s *Service) GetListHonorTutor(ctx context.Context, a Aktor, tutorID uuid.UUID, p ListHonorParams) ([]HonorListItem, int64, error) {
+func (s *Service) GetListHonorTutor(ctx context.Context, a auth.Actor, tutorID uuid.UUID, p ListHonorParams) ([]HonorListItem, int64, error) {
 	if !a.IsOwner && a.UserID != tutorID {
 		return nil, 0, httpx.Forbidden("Kamu hanya bisa melihat honor milikmu sendiri")
 	}

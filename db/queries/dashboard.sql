@@ -57,8 +57,7 @@ SELECT
     COALESCE((SELECT SUM(pb.jumlah)
      FROM pembayaran_honor pb
      JOIN honor h ON h.id = pb.honor_id
-     JOIN users u ON u.id = h.tutor_id
-     WHERE u.role <> 'owner'
+     WHERE h.role_tutor <> 'owner'
        AND pb.tanggal_bayar >= @awal_bulan::date AND pb.tanggal_bayar < @awal_bulan_depan::date), 0)::numeric AS uang_keluar,
     COALESCE((SELECT SUM(p.bagi_hasil_owner)
      FROM pertemuan p
@@ -78,8 +77,7 @@ SELECT
     COALESCE((SELECT SUM(v.sisa)
      FROM v_honor_status v
      JOIN honor h ON h.id = v.honor_id
-     JOIN users u ON u.id = h.tutor_id
-     WHERE h.status = 'final' AND u.role <> 'owner'), 0)::numeric AS sisa_honor;
+     WHERE h.status = 'final' AND h.role_tutor <> 'owner'), 0)::numeric AS sisa_honor;
 
 -- name: DashboardGrafik :many
 SELECT date_trunc('month', k.tanggal_bayar)::date AS bulan,
@@ -93,8 +91,7 @@ FROM (
     SELECT ph.tanggal_bayar, 0::numeric AS masuk, ph.jumlah AS keluar
     FROM pembayaran_honor ph
     JOIN honor h ON h.id = ph.honor_id
-    JOIN users u ON u.id = h.tutor_id
-    WHERE u.role <> 'owner'
+    WHERE h.role_tutor <> 'owner'
       AND ph.tanggal_bayar >= @dari::date AND ph.tanggal_bayar < @sebelum::date
 ) k
 GROUP BY 1

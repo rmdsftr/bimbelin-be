@@ -37,7 +37,12 @@ func run() error {
 	}
 	defer db.Close()
 
-	router := router.New(db, cfg)
+	rdb := database.NewRedis(ctx, cfg.Redis)
+	if rdb != nil {
+		defer rdb.Close()
+	}
+
+	router := router.New(db, rdb, cfg)
 	server := NewServer(cfg.Server, router)
 
 	return serve(ctx, server, cfg.Server.ShutdownTimeout)

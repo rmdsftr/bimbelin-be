@@ -95,8 +95,8 @@ JOIN mapel m ON m.id = p.mapel_id
 WHERE pt.id = ANY(@ids::uuid[]);
 
 -- name: CreateHonor :exec
-INSERT INTO honor (id, nomor, tanggal, tutor_id, subtotal, penyesuaian, catatan, created_by)
-VALUES (@id::uuid, @nomor::varchar, @tanggal::date, @tutor_id::uuid, @subtotal::numeric, @penyesuaian::numeric, sqlc.narg(catatan)::text, @created_by::uuid);
+INSERT INTO honor (id, nomor, tanggal, tutor_id, role_tutor, subtotal, penyesuaian, catatan, created_by)
+VALUES (@id::uuid, @nomor::varchar, @tanggal::date, @tutor_id::uuid, (SELECT u.role FROM users u WHERE u.id = @tutor_id::uuid), @subtotal::numeric, @penyesuaian::numeric, sqlc.narg(catatan)::text, @created_by::uuid);
 
 -- name: CreateHonorItem :exec
 INSERT INTO honor_item (id, honor_id, pertemuan_tutor_id, jumlah)

@@ -2,6 +2,7 @@ package master
 
 import (
 	"bimbelin/internal/platform/database/sqlc"
+	"bimbelin/internal/platform/middleware/auth"
 	"bimbelin/internal/platform/pagination"
 	"context"
 	"errors"
@@ -305,7 +306,7 @@ func (r *Repository) DeleteMapel(ctx context.Context, id int64) (bool, error) {
 	return dipakai, nil
 }
 
-func (r *Repository) CreateMateri(ctx context.Context, a Aktor, m CreateMateri) error {
+func (r *Repository) CreateMateri(ctx context.Context, a auth.Actor, m CreateMateri) error {
 	tx, err := r.db.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("mulai transaksi tambah materi: %w", err)
@@ -422,7 +423,7 @@ func (r *Repository) AktifkanMapel(ctx context.Context, id int64) error {
 	return nil
 }
 
-func (r *Repository) UpdateMateri(ctx context.Context, a Aktor, id int64, m UpdateMateri) error {
+func (r *Repository) UpdateMateri(ctx context.Context, a auth.Actor, id int64, m UpdateMateri) error {
 	tx, err := r.db.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("mulai transaksi ubah materi: %w", err)
@@ -476,7 +477,7 @@ func (r *Repository) UpdateMateri(ctx context.Context, a Aktor, id int64, m Upda
 	return nil
 }
 
-func (r *Repository) DeleteMateri(ctx context.Context, a Aktor, id int64) error {
+func (r *Repository) DeleteMateri(ctx context.Context, a auth.Actor, id int64) error {
 	tx, err := r.db.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("mulai transaksi hapus materi: %w", err)
@@ -521,7 +522,7 @@ func (r *Repository) DeleteMateri(ctx context.Context, a Aktor, id int64) error 
 	return nil
 }
 
-func (r *Repository) UpdateUrutanMateri(ctx context.Context, a Aktor, u UpdateUrutanMateri) error {
+func (r *Repository) UpdateUrutanMateri(ctx context.Context, a auth.Actor, u UpdateUrutanMateri) error {
 	tx, err := r.db.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("mulai transaksi urutan materi: %w", err)
@@ -573,7 +574,7 @@ func (r *Repository) UpdateUrutanMateri(ctx context.Context, a Aktor, u UpdateUr
 	return nil
 }
 
-func cekTutorMapel(ctx context.Context, q *sqlc.Queries, a Aktor, mapelID int64) error {
+func cekTutorMapel(ctx context.Context, q *sqlc.Queries, a auth.Actor, mapelID int64) error {
 	if a.IsOwner {
 		return nil
 	}

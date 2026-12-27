@@ -1,11 +1,11 @@
 package users
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"net/mail"
 	"regexp"
 	"strings"
@@ -16,6 +16,7 @@ import (
 	"bimbelin/internal/platform/httpx"
 	"bimbelin/internal/platform/middleware/auth"
 	"bimbelin/internal/platform/optional"
+	"bimbelin/internal/platform/photo"
 )
 
 const maksUkuranFoto = 10 << 20
@@ -197,19 +198,29 @@ func (s *Service) UbahFotoUser(ctx context.Context, id uuid.UUID, in UbahFotoUse
 	}
 	defer f.Close()
 
-	contentType, ekstensi, err := deteksiFoto(f)
+	format, ok, err := photo.Detect(f)
 	if err != nil {
 		return DetailUser{}, fmt.Errorf("baca foto profil: %w", err)
 	}
-	if contentType == "" {
-		return DetailUser{}, httpx.BadRequest("Foto harus berformat JPG, PNG, atau WEBP", nil)
+	if !ok {
+		return DetailUser{}, httpx.BadRequest("Foto harus berformat JPG, PNG, WEBP, atau HEIC", nil)
+	}
+
+	var content io.Reader = f
+	size := fh.Size
+	if format == photo.HEIC {
+		converted, err := photo.HEICToJPEG(ctx, f)
+		if err != nil {
+			return DetailUser{}, heicError(err)
+		}
+		format, content, size = photo.JPEG, bytes.NewReader(converted), int64(len(converted))
 	}
 
 	d, err := s.repo.UbahFotoUser(ctx, id, FotoBaru{
-		Key:         fmt.Sprintf("profil/%s/%s.%s", id, uuid.New(), ekstensi),
-		Isi:         f,
-		Ukuran:      fh.Size,
-		ContentType: contentType,
+		Key:         fmt.Sprintf("profil/%s/%s.%s", id, uuid.New(), format.Extension),
+		Isi:         content,
+		Ukuran:      size,
+		ContentType: format.ContentType,
 	})
 	if errors.Is(err, ErrUserNotFound) {
 		return DetailUser{}, httpx.NotFound("Akun tidak ditemukan", err)
@@ -237,25 +248,14 @@ func fotoTerlaluBesar(cause error) error {
 	return httpx.BadRequest(fmt.Sprintf("Foto maksimal %d MB", maksUkuranFoto>>20), cause)
 }
 
-func deteksiFoto(f io.ReadSeeker) (string, string, error) {
-	kepala := make([]byte, 512)
-	n, err := io.ReadFull(f, kepala)
-	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
-		return "", "", err
+func heicError(err error) error {
+	switch {
+	case errors.Is(err, photo.ErrHEICTooLarge):
+		return httpx.BadRequest(fmt.Sprintf("Resolusi foto HEIC maksimal %d megapiksel, coba pakai JPG atau PNG", photo.MaxHEICMegapixels), err)
+	case errors.Is(err, photo.ErrHEICUnreadable):
+		return httpx.BadRequest("Foto HEIC ini tidak bisa dibaca, coba pakai JPG atau PNG", err)
 	}
-	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		return "", "", err
-	}
-
-	switch http.DetectContentType(kepala[:n]) {
-	case "image/jpeg":
-		return "image/jpeg", "jpg", nil
-	case "image/png":
-		return "image/png", "png", nil
-	case "image/webp":
-		return "image/webp", "webp", nil
-	}
-	return "", "", nil
+	return fmt.Errorf("ubah foto profil heic: %w", err)
 }
 
 func cekRole(role string) (string, error) {

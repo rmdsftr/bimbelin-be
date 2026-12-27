@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"bimbelin/internal/platform/database/sqlc"
+	"bimbelin/internal/platform/middleware/auth"
 )
 
 type Repository struct {
@@ -200,7 +201,7 @@ func ambilAtauBuatPenilaian(ctx context.Context, q *sqlc.Queries, n NewPenilaian
 	return ada.ID, nil
 }
 
-func (r *Repository) GetPenilaianPertemuan(ctx context.Context, a Aktor, pertemuanID uuid.UUID) ([]SiswaPenilaian, error) {
+func (r *Repository) GetPenilaianPertemuan(ctx context.Context, a auth.Actor, pertemuanID uuid.UUID) ([]SiswaPenilaian, error) {
 	tx, err := r.db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return nil, fmt.Errorf("mulai transaksi list penilaian: %w", err)
@@ -314,7 +315,7 @@ func susunPenilaian(siswaRows []sqlc.ListSiswaPenilaianPertemuanRow, penilaianRo
 	return list
 }
 
-func (r *Repository) UbahKomponenPenilaian(ctx context.Context, a Aktor, penilaianID uuid.UUID, ids []uuid.UUID) (PenilaianSiswa, error) {
+func (r *Repository) UbahKomponenPenilaian(ctx context.Context, a auth.Actor, penilaianID uuid.UUID, ids []uuid.UUID) (PenilaianSiswa, error) {
 	tx, err := r.db.Begin(ctx)
 	if err != nil {
 		return PenilaianSiswa{}, fmt.Errorf("mulai transaksi ubah komponen penilaian: %w", err)
@@ -372,7 +373,7 @@ func (r *Repository) UbahKomponenPenilaian(ctx context.Context, a Aktor, penilai
 	return hasil, nil
 }
 
-func kunciPenilaianDraft(ctx context.Context, q *sqlc.Queries, a Aktor, penilaianID uuid.UUID) (sqlc.GetPenilaianUntukUbahRow, error) {
+func kunciPenilaianDraft(ctx context.Context, q *sqlc.Queries, a auth.Actor, penilaianID uuid.UUID) (sqlc.GetPenilaianUntukUbahRow, error) {
 	info, err := q.GetPenilaianUntukUbah(ctx, penilaianID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return sqlc.GetPenilaianUntukUbahRow{}, ErrPenilaianTidakDitemukan
@@ -411,7 +412,7 @@ func kunciPenilaianDraft(ctx context.Context, q *sqlc.Queries, a Aktor, penilaia
 	return info, nil
 }
 
-func (r *Repository) SimpanPenilaianSiswa(ctx context.Context, a Aktor, penilaianID uuid.UUID, isi IsiPenilaian) (SiswaPenilaian, error) {
+func (r *Repository) SimpanPenilaianSiswa(ctx context.Context, a auth.Actor, penilaianID uuid.UUID, isi IsiPenilaian) (SiswaPenilaian, error) {
 	tx, err := r.db.Begin(ctx)
 	if err != nil {
 		return SiswaPenilaian{}, fmt.Errorf("mulai transaksi simpan penilaian siswa: %w", err)
@@ -504,7 +505,7 @@ func (r *Repository) SimpanPenilaianSiswa(ctx context.Context, a Aktor, penilaia
 	return list[0], nil
 }
 
-func (r *Repository) SimpanKehadiran(ctx context.Context, a Aktor, pertemuanID uuid.UUID, list []KehadiranSiswa) ([]SiswaPenilaian, error) {
+func (r *Repository) SimpanKehadiran(ctx context.Context, a auth.Actor, pertemuanID uuid.UUID, list []KehadiranSiswa) ([]SiswaPenilaian, error) {
 	tx, err := r.db.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("mulai transaksi simpan kehadiran: %w", err)

@@ -4,9 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"mime/multipart"
-	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -16,6 +14,8 @@ import (
 	"github.com/shopspring/decimal"
 
 	"bimbelin/internal/platform/httpx"
+	"bimbelin/internal/platform/middleware/auth"
+	"bimbelin/internal/platform/photo"
 )
 
 const (
@@ -34,23 +34,22 @@ const (
 var (
 	zonaWIB      = time.FixedZone("WIB", 7*60*60)
 	batasNominal = decimal.New(1, 16)
-	brandHEIC    = map[string]bool{"heic": true, "heix": true, "heim": true, "heis": true, "hevc": true, "hevx": true, "mif1": true, "msf1": true}
 )
 
 type repository interface {
 	CreatePertemuan(ctx context.Context, n NewPertemuan) (Pertemuan, error)
 	GetListPertemuan(ctx context.Context, f PertemuanFilter) ([]PertemuanListItem, int64, error)
 	GetDetailPertemuan(ctx context.Context, id uuid.UUID) (DetailPertemuan, error)
-	SimpanMateriPertemuan(ctx context.Context, a Aktor, id uuid.UUID, materiIDs []int64) ([]DetailMateri, error)
+	SimpanMateriPertemuan(ctx context.Context, a auth.Actor, id uuid.UUID, materiIDs []int64) ([]DetailMateri, error)
 	TambahSiswaPertemuan(ctx context.Context, id uuid.UUID, siswaIDs []uuid.UUID) (DetailPertemuan, error)
 	HapusSiswaPertemuan(ctx context.Context, id, siswaID uuid.UUID) (DetailPertemuan, error)
 	UbahSiswaPertemuan(ctx context.Context, u UbahSiswa) (DetailPertemuan, error)
 	UbahTutorPertemuan(ctx context.Context, u UbahTutor) (DetailPertemuan, error)
 	HapusTutorPertemuan(ctx context.Context, id, tutorID uuid.UUID) (DetailPertemuan, error)
 	TambahTutorPertemuan(ctx context.Context, id uuid.UUID, tutor []NewTutor) (DetailPertemuan, error)
-	UbahStatusPertemuan(ctx context.Context, a Aktor, id uuid.UUID, status string) (DetailPertemuan, error)
-	UploadDokumentasi(ctx context.Context, a Aktor, id uuid.UUID, foto []FotoBaru) ([]DetailDokumentasi, error)
-	HapusDokumentasi(ctx context.Context, a Aktor, id, dokumentasiID uuid.UUID) ([]DetailDokumentasi, error)
+	UbahStatusPertemuan(ctx context.Context, a auth.Actor, id uuid.UUID, status string) (DetailPertemuan, error)
+	UploadDokumentasi(ctx context.Context, a auth.Actor, id uuid.UUID, foto []FotoBaru) ([]DetailDokumentasi, error)
+	HapusDokumentasi(ctx context.Context, a auth.Actor, id, dokumentasiID uuid.UUID) ([]DetailDokumentasi, error)
 }
 
 type Service struct {
@@ -185,7 +184,7 @@ func untukTutor(d DetailPertemuan, tutorID uuid.UUID) (DetailPertemuanUntukTutor
 	return hasil, terdaftar
 }
 
-func (s *Service) SimpanMateriPertemuan(ctx context.Context, a Aktor, id uuid.UUID, body SimpanMateriRequest) ([]DetailMateri, error) {
+func (s *Service) SimpanMateriPertemuan(ctx context.Context, a auth.Actor, id uuid.UUID, body SimpanMateriRequest) ([]DetailMateri, error) {
 	if err := validasiMateriIDs(body.MateriIDs); err != nil {
 		return nil, err
 	}
@@ -401,7 +400,7 @@ func (s *Service) HapusTutorPertemuan(ctx context.Context, id, tutorID uuid.UUID
 	return detail, nil
 }
 
-func (s *Service) UbahStatusPertemuan(ctx context.Context, a Aktor, id uuid.UUID, body UbahStatusRequest) (DetailPertemuan, error) {
+func (s *Service) UbahStatusPertemuan(ctx context.Context, a auth.Actor, id uuid.UUID, body UbahStatusRequest) (DetailPertemuan, error) {
 	status, err := validasiUbahStatus(a, body)
 	if err != nil {
 		return DetailPertemuan{}, err
@@ -435,7 +434,7 @@ func (s *Service) UbahStatusPertemuan(ctx context.Context, a Aktor, id uuid.UUID
 	return detail, nil
 }
 
-func validasiUbahStatus(a Aktor, body UbahStatusRequest) (string, error) {
+func validasiUbahStatus(a auth.Actor, body UbahStatusRequest) (string, error) {
 	status := strings.TrimSpace(body.Status)
 	switch status {
 	case "":
@@ -451,7 +450,7 @@ func validasiUbahStatus(a Aktor, body UbahStatusRequest) (string, error) {
 	return status, nil
 }
 
-func (s *Service) UploadDokumentasi(ctx context.Context, a Aktor, id uuid.UUID, in UploadDokumentasiInput) ([]DetailDokumentasi, error) {
+func (s *Service) UploadDokumentasi(ctx context.Context, a auth.Actor, id uuid.UUID, in UploadDokumentasiInput) ([]DetailDokumentasi, error) {
 	keterangan, err := validasiUploadDokumentasi(in)
 	if err != nil {
 		return nil, err
@@ -510,7 +509,7 @@ func validasiUploadDokumentasi(in UploadDokumentasiInput) ([]string, error) {
 	return keterangan, nil
 }
 
-func (s *Service) HapusDokumentasi(ctx context.Context, a Aktor, id, dokumentasiID uuid.UUID) ([]DetailDokumentasi, error) {
+func (s *Service) HapusDokumentasi(ctx context.Context, a auth.Actor, id, dokumentasiID uuid.UUID) ([]DetailDokumentasi, error) {
 	list, err := s.repo.HapusDokumentasi(ctx, a, id, dokumentasiID)
 	if err != nil {
 		switch {
@@ -547,12 +546,12 @@ func siapkanFoto(pertemuanID uuid.UUID, headers []*multipart.FileHeader, keteran
 		}
 		files = append(files, f)
 
-		contentType, ekstensi, err := deteksiFoto(f)
+		format, ok, err := photo.Detect(f)
 		if err != nil {
 			tutup()
 			return nil, nil, fmt.Errorf("baca foto ke-%d: %w", i+1, err)
 		}
-		if contentType == "" {
+		if !ok {
 			tutup()
 			return nil, nil, httpx.BadRequest(fmt.Sprintf("Foto ke-%d harus berformat JPG, PNG, WEBP, atau HEIC", i+1), nil)
 		}
@@ -564,39 +563,14 @@ func siapkanFoto(pertemuanID uuid.UUID, headers []*multipart.FileHeader, keteran
 		}
 		foto = append(foto, FotoBaru{
 			ID:          id,
-			Key:         fmt.Sprintf("dokumentasi/%s/%s.%s", pertemuanID, id, ekstensi),
+			Key:         fmt.Sprintf("dokumentasi/%s/%s.%s", pertemuanID, id, format.Extension),
 			Isi:         f,
 			Ukuran:      fh.Size,
-			ContentType: contentType,
+			ContentType: format.ContentType,
 			Keterangan:  keterangan[i],
 		})
 	}
 	return foto, tutup, nil
-}
-
-func deteksiFoto(f io.ReadSeeker) (string, string, error) {
-	kepala := make([]byte, 512)
-	n, err := io.ReadFull(f, kepala)
-	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
-		return "", "", err
-	}
-	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		return "", "", err
-	}
-	kepala = kepala[:n]
-
-	switch http.DetectContentType(kepala) {
-	case "image/jpeg":
-		return "image/jpeg", "jpg", nil
-	case "image/png":
-		return "image/png", "png", nil
-	case "image/webp":
-		return "image/webp", "webp", nil
-	}
-	if len(kepala) >= 12 && string(kepala[4:8]) == "ftyp" && brandHEIC[string(kepala[8:12])] {
-		return "image/heic", "heic", nil
-	}
-	return "", "", nil
 }
 
 func validasiUbahTutor(id, tutorID uuid.UUID, body UbahTutorRequest) (UbahTutor, error) {

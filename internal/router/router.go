@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/redis/go-redis/v9"
 
 	"bimbelin/internal/modules/akun"
 	"bimbelin/internal/modules/dashboard"
@@ -21,6 +22,7 @@ import (
 	"bimbelin/internal/platform/httpx"
 	"bimbelin/internal/platform/middleware/auth"
 	"bimbelin/internal/platform/middleware/logger"
+	"bimbelin/internal/platform/middleware/ratelimit"
 	"bimbelin/internal/platform/middleware/recovery"
 	"bimbelin/internal/platform/middleware/requestid"
 	"bimbelin/internal/sources/ai"
@@ -28,15 +30,16 @@ import (
 	"bimbelin/internal/sources/storage"
 )
 
-func New(db *pgxpool.Pool, cfg config.Config) http.Handler {
+func New(db *pgxpool.Pool, rdb *redis.Client, cfg config.Config) http.Handler {
 	q := sqlc.New(db)
 
 	auth.SetCookieSecure(cfg.Auth.CookieSecure)
 	tokens := auth.NewToken(cfg.Auth)
 	r2 := storage.NewR2(cfg.Cloudflare)
+	l := newLimits(ratelimit.New(rdb), ratelimit.PerIP(cfg.Server.TrustedProxies))
 
 	userSvc := users.NewService(users.NewRepository(db, q, r2))
-	akunSvc := akun.NewService(akun.NewRepository(db, q), tokens, userSvc, oauth.NewGoogle(cfg.Google))
+	akunSvc := akun.NewService(akun.NewRepository(db, q), tokens, userSvc, oauth.NewGoogle(cfg.Google), l.password)
 	masterSvc := master.NewService(master.NewRepository(db, q))
 	siswaSvc := siswa.NewService(siswa.NewRepository(db, q))
 	tutoringSvc := tutoring.NewService(tutoring.NewRepository(db, q))
@@ -52,7 +55,7 @@ func New(db *pgxpool.Pool, cfg config.Config) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", notFound)
 
-	akunRoutes(mux, g, akun.NewHandler(akunSvc))
+	akunRoutes(mux, g, l, akun.NewHandler(akunSvc))
 	userRoutes(mux, g, users.NewHandler(userSvc))
 	masterRoutes(mux, g, master.NewHandler(masterSvc))
 	siswaRoutes(mux, g, siswa.NewHandler(siswaSvc))
@@ -61,10 +64,11 @@ func New(db *pgxpool.Pool, cfg config.Config) http.Handler {
 	penilaianRoutes(mux, g, penilaian.NewHandler(penilaianSvc))
 	tagihanRoutes(mux, g, tagihan.NewHandler(tagihanSvc))
 	honorRoutes(mux, g, honor.NewHandler(honorSvc))
-	laporanRoutes(mux, g, laporan.NewHandler(laporanSvc))
+	laporanRoutes(mux, g, l, laporan.NewHandler(laporanSvc))
 	dashboardRoutes(mux, g, dashboard.NewHandler(dashboardSvc))
 
 	var handler http.Handler = mux
+	handler = l.global(handler)
 	handler = recovery.New(handler)
 	handler = logger.New(handler)
 	handler = requestid.New(handler)

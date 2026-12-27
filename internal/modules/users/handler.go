@@ -62,19 +62,13 @@ type meResponse struct {
 }
 
 func (h *Handler) Me(w http.ResponseWriter, r *http.Request) {
-	p, ok := auth.FromContext(r.Context())
-	if !ok {
-		httpx.WriteError(w, r, httpx.Unauthorized("Kamu belum login", nil))
-		return
-	}
-
-	id, err := uuid.Parse(p.UserID)
+	actor, err := auth.CurrentUser(r)
 	if err != nil {
-		httpx.WriteError(w, r, httpx.Unauthorized("Token tidak valid", err))
+		httpx.WriteError(w, r, err)
 		return
 	}
 
-	profile, err := h.svc.GetProfile(r.Context(), id)
+	profile, err := h.svc.GetProfile(r.Context(), actor.UserID)
 	if errors.Is(err, ErrUserNotFound) {
 		httpx.WriteError(w, r, httpx.NotFound("Data pengguna tidak ditemukan", err))
 		return
@@ -181,7 +175,7 @@ func (h *Handler) UbahStatusUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	aktorID, err := aktorDari(r)
+	actor, err := auth.CurrentUser(r)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -193,7 +187,7 @@ func (h *Handler) UbahStatusUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	d, err := h.svc.UbahStatusUser(r.Context(), aktorID, id, body)
+	d, err := h.svc.UbahStatusUser(r.Context(), actor.UserID, id, body)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -213,7 +207,7 @@ func (h *Handler) UbahRoleUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	aktorID, err := aktorDari(r)
+	actor, err := auth.CurrentUser(r)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -225,7 +219,7 @@ func (h *Handler) UbahRoleUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	d, err := h.svc.UbahRoleUser(r.Context(), aktorID, id, body)
+	d, err := h.svc.UbahRoleUser(r.Context(), actor.UserID, id, body)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -300,11 +294,11 @@ func idProfilSendiri(r *http.Request) (uuid.UUID, error) {
 		return uuid.Nil, httpx.BadRequest("Path user_id tidak valid", err)
 	}
 
-	aktorID, err := aktorDari(r)
+	actor, err := auth.CurrentUser(r)
 	if err != nil {
 		return uuid.Nil, err
 	}
-	if aktorID != id {
+	if actor.UserID != id {
 		return uuid.Nil, httpx.Forbidden("Kamu hanya bisa mengubah profilmu sendiri")
 	}
 	return id, nil
@@ -350,30 +344,18 @@ func (h *Handler) DeleteUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	aktorID, err := aktorDari(r)
+	actor, err := auth.CurrentUser(r)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
 
-	if err := h.svc.DeleteUser(r.Context(), aktorID, id); err != nil {
+	if err := h.svc.DeleteUser(r.Context(), actor.UserID, id); err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
 
 	httpx.WriteResponse(w, http.StatusOK, "Akun berhasil dihapus", nil)
-}
-
-func aktorDari(r *http.Request) (uuid.UUID, error) {
-	p, ok := auth.FromContext(r.Context())
-	if !ok {
-		return uuid.Nil, httpx.Unauthorized("Kamu belum login", nil)
-	}
-	id, err := uuid.Parse(p.UserID)
-	if err != nil {
-		return uuid.Nil, httpx.Unauthorized("Token tidak valid", err)
-	}
-	return id, nil
 }
 
 func toDetailUser(d DetailUser) detailUserResponse {

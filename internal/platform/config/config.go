@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"math"
 	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"strconv"
@@ -18,6 +19,7 @@ import (
 type Config struct {
 	Server     Server
 	DB         DB
+	Redis      Redis
 	Auth       Auth
 	Google     Google
 	Cloudflare Cloudflare
@@ -33,6 +35,8 @@ type Server struct {
 	WriteTimeout      time.Duration
 	IdleTimeout       time.Duration
 	ShutdownTimeout   time.Duration
+
+	TrustedProxies []netip.Prefix
 }
 
 type DB struct {
@@ -48,6 +52,13 @@ type DB struct {
 	ConnMaxIdleTime time.Duration
 	ConnectTimeout  time.Duration
 	QueryTimeout    time.Duration
+}
+
+type Redis struct {
+	Host     string
+	Port     int
+	Password string
+	TLS      bool
 }
 
 type Auth struct {
@@ -90,6 +101,8 @@ func Load() (Config, error) {
 			WriteTimeout:      l.dur("SERVER_WRITE_TIMEOUT", 10*time.Second),
 			IdleTimeout:       l.dur("SERVER_IDLE_TIMEOUT", 60*time.Second),
 			ShutdownTimeout:   l.dur("SERVER_SHUTDOWN_TIMEOUT", 10*time.Second),
+
+			TrustedProxies: l.prefixes("TRUSTED_PROXIES"),
 		},
 		DB: DB{
 			Host:     l.str("DB_HOST", "localhost"),
@@ -104,6 +117,12 @@ func Load() (Config, error) {
 			ConnMaxIdleTime: l.dur("DB_CONN_MAX_IDLE_TIME", 5*time.Minute),
 			ConnectTimeout:  l.dur("DB_CONNECT_TIMEOUT", 5*time.Second),
 			QueryTimeout:    l.dur("DB_QUERY_TIMEOUT", 5*time.Second),
+		},
+		Redis: Redis{
+			Host:     l.str("REDIS_HOST", ""),
+			Port:     l.num("REDIS_PORT", 6379),
+			Password: l.str("REDIS_PASSWORD", ""),
+			TLS:      l.boolean("REDIS_TLS", false),
 		},
 		Auth: Auth{
 			JWTSecret:    l.required("JWT_SECRET"),
@@ -226,6 +245,28 @@ func (l *loader) dur(key string, def time.Duration) time.Duration {
 		return def
 	}
 	return v
+}
+
+func (l *loader) prefixes(key string) []netip.Prefix {
+	var list []netip.Prefix
+	for s := range strings.SplitSeq(os.Getenv(key), ",") {
+		s = strings.TrimSpace(s)
+		if s == "" {
+			continue
+		}
+		if ip, err := netip.ParseAddr(s); err == nil {
+			ip = ip.Unmap().WithZone("")
+			list = append(list, netip.PrefixFrom(ip, ip.BitLen()))
+			continue
+		}
+		p, err := netip.ParsePrefix(s)
+		if err != nil {
+			l.errs = append(l.errs, fmt.Errorf("%s harus berisi IP atau CIDR, dapat %q", key, s))
+			continue
+		}
+		list = append(list, p.Masked())
+	}
+	return list
 }
 
 func (l *loader) err() error {

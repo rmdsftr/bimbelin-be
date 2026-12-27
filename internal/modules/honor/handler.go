@@ -16,14 +16,14 @@ type service interface {
 	ListCalonHonor(ctx context.Context, p ListCalonParams) ([]CalonHonorTutor, int64, error)
 	GetListHonor(ctx context.Context, p ListHonorParams) ([]HonorListItem, int64, error)
 	CreateHonor(ctx context.Context, createdBy uuid.UUID, body CreateHonorRequest) (DetailHonor, error)
-	GetDetailHonor(ctx context.Context, a Aktor, id uuid.UUID) (DetailHonor, error)
+	GetDetailHonor(ctx context.Context, a auth.Actor, id uuid.UUID) (DetailHonor, error)
 	UbahHonor(ctx context.Context, id uuid.UUID, body UbahHonorRequest) (DetailHonor, error)
 	UbahStatusHonor(ctx context.Context, id uuid.UUID, body UbahStatusHonorRequest) (DetailHonor, error)
 	TambahItemHonor(ctx context.Context, id uuid.UUID, body TambahItemRequest) (DetailHonor, error)
 	HapusItemHonor(ctx context.Context, id, itemID uuid.UUID) (DetailHonor, error)
 	HapusHonor(ctx context.Context, id uuid.UUID) error
 	CatatPembayaran(ctx context.Context, createdBy uuid.UUID, body CatatPembayaranRequest) (DetailHonor, error)
-	GetListHonorTutor(ctx context.Context, a Aktor, tutorID uuid.UUID, p ListHonorParams) ([]HonorListItem, int64, error)
+	GetListHonorTutor(ctx context.Context, a auth.Actor, tutorID uuid.UUID, p ListHonorParams) ([]HonorListItem, int64, error)
 }
 
 type Handler struct {
@@ -78,7 +78,7 @@ func (h *Handler) ListHonorTutor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	a, err := aktorDari(r)
+	actor, err := auth.CurrentUser(r)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -90,7 +90,7 @@ func (h *Handler) ListHonorTutor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	items, total, err := h.svc.GetListHonorTutor(r.Context(), a, tutorID, paramsListHonor(r, paging))
+	items, total, err := h.svc.GetListHonorTutor(r.Context(), actor, tutorID, paramsListHonor(r, paging))
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -113,7 +113,7 @@ func paramsListHonor(r *http.Request, paging pagination.Params) ListHonorParams 
 }
 
 func (h *Handler) CreateHonor(w http.ResponseWriter, r *http.Request) {
-	userID, err := userIDDari(r)
+	actor, err := auth.CurrentUser(r)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -125,7 +125,7 @@ func (h *Handler) CreateHonor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	detail, err := h.svc.CreateHonor(r.Context(), userID, body)
+	detail, err := h.svc.CreateHonor(r.Context(), actor.UserID, body)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -141,13 +141,13 @@ func (h *Handler) DetailHonor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	a, err := aktorDari(r)
+	actor, err := auth.CurrentUser(r)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
 
-	detail, err := h.svc.GetDetailHonor(r.Context(), a, id)
+	detail, err := h.svc.GetDetailHonor(r.Context(), actor, id)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -260,7 +260,7 @@ func (h *Handler) HapusHonor(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) CatatPembayaran(w http.ResponseWriter, r *http.Request) {
-	userID, err := userIDDari(r)
+	actor, err := auth.CurrentUser(r)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -272,7 +272,7 @@ func (h *Handler) CatatPembayaran(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	detail, err := h.svc.CatatPembayaran(r.Context(), userID, body)
+	detail, err := h.svc.CatatPembayaran(r.Context(), actor.UserID, body)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -287,28 +287,4 @@ func pathUUID(r *http.Request, nama string) (uuid.UUID, error) {
 		return uuid.Nil, httpx.BadRequest(fmt.Sprintf("Path %s tidak valid", nama), err)
 	}
 	return id, nil
-}
-
-func userIDDari(r *http.Request) (uuid.UUID, error) {
-	p, ok := auth.FromContext(r.Context())
-	if !ok {
-		return uuid.Nil, httpx.Unauthorized("Kamu belum login", nil)
-	}
-	userID, err := uuid.Parse(p.UserID)
-	if err != nil {
-		return uuid.Nil, httpx.Unauthorized("Token tidak valid", err)
-	}
-	return userID, nil
-}
-
-func aktorDari(r *http.Request) (Aktor, error) {
-	p, ok := auth.FromContext(r.Context())
-	if !ok {
-		return Aktor{}, httpx.Unauthorized("Kamu belum login", nil)
-	}
-	userID, err := uuid.Parse(p.UserID)
-	if err != nil {
-		return Aktor{}, httpx.Unauthorized("Token tidak valid", err)
-	}
-	return Aktor{UserID: userID, IsOwner: p.Role == auth.RoleOwner}, nil
 }

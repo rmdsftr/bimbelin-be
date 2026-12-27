@@ -162,6 +162,7 @@ type Honor struct {
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 	CreatedBy   *uuid.UUID         `json:"created_by"`
+	RoleTutor   RoleEnum           `json:"role_tutor"`
 }
 
 type HonorItem struct {

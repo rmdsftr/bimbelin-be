@@ -2,6 +2,7 @@ package httpx
 
 import (
 	"net/http"
+	"time"
 )
 
 type ErrStatus string
@@ -13,6 +14,7 @@ const (
 	ErrTokenExpired       ErrStatus = "TOKEN_EXPIRED"
 	ErrForbidden          ErrStatus = "FORBIDDEN"
 	ErrConflict           ErrStatus = "CONFLICT"
+	ErrTooManyRequests    ErrStatus = "TOO_MANY_REQUESTS"
 	ErrInternalServer     ErrStatus = "INTERNAL_SERVER_ERROR"
 	ErrServiceUnavailable ErrStatus = "SERVICE_UNAVAILABLE"
 )
@@ -20,10 +22,11 @@ const (
 const MsgInternalServer = "Terjadi kesalahan pada server"
 
 type AppError struct {
-	Status ErrStatus
-	Reason string
-	Cause  error
-	Data   any
+	Status     ErrStatus
+	Reason     string
+	Cause      error
+	Data       any
+	RetryAfter time.Duration
 }
 
 type ErrorEnvelope struct {
@@ -61,6 +64,8 @@ func (ae *AppError) Code() int {
 		return http.StatusForbidden
 	case ErrConflict:
 		return http.StatusConflict
+	case ErrTooManyRequests:
+		return http.StatusTooManyRequests
 	case ErrServiceUnavailable:
 		return http.StatusServiceUnavailable
 	default:
@@ -120,6 +125,14 @@ func Conflict(reason string, cause error) *AppError {
 		Status: ErrConflict,
 		Reason: reason,
 		Cause:  cause,
+	}
+}
+
+func TooManyRequests(reason string, retryAfter time.Duration) *AppError {
+	return &AppError{
+		Status:     ErrTooManyRequests,
+		Reason:     reason,
+		RetryAfter: retryAfter,
 	}
 }
 

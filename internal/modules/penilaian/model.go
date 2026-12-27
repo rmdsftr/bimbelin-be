@@ -96,11 +96,6 @@ func (e *KomponenBelumDibuat) Error() string {
 	return fmt.Sprintf("tutor %s belum membuat komponen penilaian untuk siswa %s", e.NamaTutor, e.NamaSiswa)
 }
 
-type Aktor struct {
-	UserID  uuid.UUID
-	IsOwner bool
-}
-
 type CreatePenilaianRequest struct {
 	PertemuanSiswaID string          `json:"pertemuan_siswa_id"`
 	TutorID          string          `json:"tutor_id"`

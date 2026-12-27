@@ -17,6 +17,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"bimbelin/internal/platform/database/sqlc"
+	"bimbelin/internal/platform/middleware/auth"
 )
 
 const (
@@ -967,7 +968,7 @@ func cekHonorTutor(u UbahTutor, pt sqlc.GetPertemuanTutorUntukUbahRow) error {
 	return nil
 }
 
-func (r *Repository) SimpanMateriPertemuan(ctx context.Context, a Aktor, id uuid.UUID, materiIDs []int64) ([]DetailMateri, error) {
+func (r *Repository) SimpanMateriPertemuan(ctx context.Context, a auth.Actor, id uuid.UUID, materiIDs []int64) ([]DetailMateri, error) {
 	tx, err := r.db.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("mulai transaksi simpan materi pertemuan: %w", err)
@@ -1064,7 +1065,7 @@ func (r *Repository) SimpanMateriPertemuan(ctx context.Context, a Aktor, id uuid
 	return susunMateri(materiRows), nil
 }
 
-func (r *Repository) UbahStatusPertemuan(ctx context.Context, a Aktor, id uuid.UUID, status string) (DetailPertemuan, error) {
+func (r *Repository) UbahStatusPertemuan(ctx context.Context, a auth.Actor, id uuid.UUID, status string) (DetailPertemuan, error) {
 	tujuan := sqlc.StatusPertemuanEnum(status)
 
 	tx, err := r.db.Begin(ctx)
@@ -1109,7 +1110,7 @@ func (r *Repository) UbahStatusPertemuan(ctx context.Context, a Aktor, id uuid.U
 	return detail, nil
 }
 
-func cekUbahStatus(ctx context.Context, q *sqlc.Queries, a Aktor, id uuid.UUID, tujuan sqlc.StatusPertemuanEnum) error {
+func cekUbahStatus(ctx context.Context, q *sqlc.Queries, a auth.Actor, id uuid.UUID, tujuan sqlc.StatusPertemuanEnum) error {
 	pertemuan, err := q.LockPertemuanUntukUbah(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrPertemuanTidakDitemukan
@@ -1154,7 +1155,7 @@ func cekBisaBatal(ctx context.Context, q *sqlc.Queries, id uuid.UUID, progres sq
 	return nil
 }
 
-func (r *Repository) UploadDokumentasi(ctx context.Context, a Aktor, id uuid.UUID, foto []FotoBaru) ([]DetailDokumentasi, error) {
+func (r *Repository) UploadDokumentasi(ctx context.Context, a auth.Actor, id uuid.UUID, foto []FotoBaru) ([]DetailDokumentasi, error) {
 	if err := cekUploadDokumentasi(ctx, r.q, a, id, len(foto)); err != nil {
 		return nil, err
 	}
@@ -1191,7 +1192,7 @@ func (r *Repository) uploadFoto(ctx context.Context, foto []FotoBaru) error {
 	return g.Wait()
 }
 
-func (r *Repository) simpanDokumentasi(ctx context.Context, a Aktor, id uuid.UUID, foto []FotoBaru) ([]DetailDokumentasi, error) {
+func (r *Repository) simpanDokumentasi(ctx context.Context, a auth.Actor, id uuid.UUID, foto []FotoBaru) ([]DetailDokumentasi, error) {
 	tx, err := r.db.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("mulai transaksi upload dokumentasi: %w", err)
@@ -1231,7 +1232,7 @@ func (r *Repository) simpanDokumentasi(ctx context.Context, a Aktor, id uuid.UUI
 	return list, nil
 }
 
-func cekUploadDokumentasi(ctx context.Context, q *sqlc.Queries, a Aktor, id uuid.UUID, jumlahBaru int) error {
+func cekUploadDokumentasi(ctx context.Context, q *sqlc.Queries, a auth.Actor, id uuid.UUID, jumlahBaru int) error {
 	pertemuan, err := q.LockPertemuanUntukUbah(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrPertemuanTidakDitemukan
@@ -1256,7 +1257,7 @@ func cekUploadDokumentasi(ctx context.Context, q *sqlc.Queries, a Aktor, id uuid
 	return nil
 }
 
-func (r *Repository) HapusDokumentasi(ctx context.Context, a Aktor, id, dokumentasiID uuid.UUID) ([]DetailDokumentasi, error) {
+func (r *Repository) HapusDokumentasi(ctx context.Context, a auth.Actor, id, dokumentasiID uuid.UUID) ([]DetailDokumentasi, error) {
 	tx, err := r.db.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("mulai transaksi hapus dokumentasi: %w", err)
@@ -1304,7 +1305,7 @@ func (r *Repository) HapusDokumentasi(ctx context.Context, a Aktor, id, dokument
 	return list, nil
 }
 
-func cekTutorTerdaftar(ctx context.Context, q *sqlc.Queries, a Aktor, id uuid.UUID) error {
+func cekTutorTerdaftar(ctx context.Context, q *sqlc.Queries, a auth.Actor, id uuid.UUID) error {
 	if a.IsOwner {
 		return nil
 	}

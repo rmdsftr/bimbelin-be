@@ -135,8 +135,3 @@ type UpdateUrutanMateri struct {
 	JenjangID int64   `json:"jenjang_id"`
 	IDs       []int64 `json:"ids"`
 }
-
-type Aktor struct {
-	UserID  uuid.UUID
-	IsOwner bool
-}

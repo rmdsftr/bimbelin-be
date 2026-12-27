@@ -83,13 +83,13 @@ func (h *Handler) Grafik(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) RingkasanTutor(w http.ResponseWriter, r *http.Request) {
-	tutorID, err := akunDari(r)
+	actor, err := auth.CurrentUser(r)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
 
-	data, err := h.svc.GetRingkasanTutor(r.Context(), tutorID)
+	data, err := h.svc.GetRingkasanTutor(r.Context(), actor.UserID)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -99,13 +99,13 @@ func (h *Handler) RingkasanTutor(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) JadwalTutor(w http.ResponseWriter, r *http.Request) {
-	tutorID, err := akunDari(r)
+	actor, err := auth.CurrentUser(r)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
 
-	data, err := h.svc.GetJadwalTutor(r.Context(), tutorID)
+	data, err := h.svc.GetJadwalTutor(r.Context(), actor.UserID)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -115,13 +115,13 @@ func (h *Handler) JadwalTutor(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) TindakLanjutTutor(w http.ResponseWriter, r *http.Request) {
-	tutorID, err := akunDari(r)
+	actor, err := auth.CurrentUser(r)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
 
-	data, err := h.svc.GetTindakLanjutTutor(r.Context(), tutorID)
+	data, err := h.svc.GetTindakLanjutTutor(r.Context(), actor.UserID)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -131,29 +131,17 @@ func (h *Handler) TindakLanjutTutor(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) HonorTutor(w http.ResponseWriter, r *http.Request) {
-	tutorID, err := akunDari(r)
+	actor, err := auth.CurrentUser(r)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
 
-	data, err := h.svc.GetHonorTutor(r.Context(), tutorID)
+	data, err := h.svc.GetHonorTutor(r.Context(), actor.UserID)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
 
 	httpx.WriteResponse(w, http.StatusOK, "Honor dashboard tutor berhasil diambil", data)
-}
-
-func akunDari(r *http.Request) (uuid.UUID, error) {
-	p, ok := auth.FromContext(r.Context())
-	if !ok {
-		return uuid.Nil, httpx.Unauthorized("Kamu belum login", nil)
-	}
-	id, err := uuid.Parse(p.UserID)
-	if err != nil {
-		return uuid.Nil, httpx.Unauthorized("Token tidak valid", err)
-	}
-	return id, nil
 }

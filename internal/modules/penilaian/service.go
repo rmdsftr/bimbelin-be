@@ -12,16 +12,17 @@ import (
 	"github.com/google/uuid"
 
 	"bimbelin/internal/platform/httpx"
+	"bimbelin/internal/platform/middleware/auth"
 )
 
 const maksKomponen = 50
 
 type repository interface {
 	CreatePenilaian(ctx context.Context, n NewPenilaian) (Penilaian, error)
-	GetPenilaianPertemuan(ctx context.Context, a Aktor, pertemuanID uuid.UUID) ([]SiswaPenilaian, error)
-	UbahKomponenPenilaian(ctx context.Context, a Aktor, penilaianID uuid.UUID, ids []uuid.UUID) (PenilaianSiswa, error)
-	SimpanPenilaianSiswa(ctx context.Context, a Aktor, penilaianID uuid.UUID, isi IsiPenilaian) (SiswaPenilaian, error)
-	SimpanKehadiran(ctx context.Context, a Aktor, pertemuanID uuid.UUID, list []KehadiranSiswa) ([]SiswaPenilaian, error)
+	GetPenilaianPertemuan(ctx context.Context, a auth.Actor, pertemuanID uuid.UUID) ([]SiswaPenilaian, error)
+	UbahKomponenPenilaian(ctx context.Context, a auth.Actor, penilaianID uuid.UUID, ids []uuid.UUID) (PenilaianSiswa, error)
+	SimpanPenilaianSiswa(ctx context.Context, a auth.Actor, penilaianID uuid.UUID, isi IsiPenilaian) (SiswaPenilaian, error)
+	SimpanKehadiran(ctx context.Context, a auth.Actor, pertemuanID uuid.UUID, list []KehadiranSiswa) ([]SiswaPenilaian, error)
 	GetPenilaianSiswa(ctx context.Context, siswaID uuid.UUID, f PenilaianSiswaFilter) ([]PertemuanPenilaianSiswa, int64, error)
 }
 
@@ -35,7 +36,7 @@ func NewService(repo repository) *Service {
 	}
 }
 
-func (s *Service) CreatePenilaian(ctx context.Context, a Aktor, body CreatePenilaianRequest) (Penilaian, error) {
+func (s *Service) CreatePenilaian(ctx context.Context, a auth.Actor, body CreatePenilaianRequest) (Penilaian, error) {
 	n, err := validasiPenilaianBaru(a, body)
 	if err != nil {
 		return Penilaian{}, err
@@ -69,7 +70,7 @@ func (s *Service) CreatePenilaian(ctx context.Context, a Aktor, body CreatePenil
 	return created, nil
 }
 
-func (s *Service) GetPenilaianPertemuan(ctx context.Context, a Aktor, pertemuanID uuid.UUID) ([]SiswaPenilaian, error) {
+func (s *Service) GetPenilaianPertemuan(ctx context.Context, a auth.Actor, pertemuanID uuid.UUID) ([]SiswaPenilaian, error) {
 	list, err := s.repo.GetPenilaianPertemuan(ctx, a, pertemuanID)
 	switch {
 	case errors.Is(err, ErrPertemuanTidakDitemukan):
@@ -82,7 +83,7 @@ func (s *Service) GetPenilaianPertemuan(ctx context.Context, a Aktor, pertemuanI
 	return list, nil
 }
 
-func (s *Service) UbahKomponenPenilaian(ctx context.Context, a Aktor, penilaianID uuid.UUID, body UbahKomponenRequest) (PenilaianSiswa, error) {
+func (s *Service) UbahKomponenPenilaian(ctx context.Context, a auth.Actor, penilaianID uuid.UUID, body UbahKomponenRequest) (PenilaianSiswa, error) {
 	if len(body.KomponenIDs) < 1 {
 		return PenilaianSiswa{}, httpx.BadRequest("Komponen penilaian tidak boleh kosong", nil)
 	}
@@ -115,7 +116,7 @@ func (s *Service) UbahKomponenPenilaian(ctx context.Context, a Aktor, penilaianI
 	return hasil, nil
 }
 
-func (s *Service) SimpanPenilaianSiswa(ctx context.Context, a Aktor, penilaianID uuid.UUID, body SimpanPenilaianRequest) (SiswaPenilaian, error) {
+func (s *Service) SimpanPenilaianSiswa(ctx context.Context, a auth.Actor, penilaianID uuid.UUID, body SimpanPenilaianRequest) (SiswaPenilaian, error) {
 	isi, err := validasiIsiPenilaian(body)
 	if err != nil {
 		return SiswaPenilaian{}, err
@@ -194,7 +195,7 @@ func opsional(s *string) *string {
 	return &v
 }
 
-func (s *Service) SimpanKehadiran(ctx context.Context, a Aktor, pertemuanID uuid.UUID, body SimpanKehadiranRequest) ([]SiswaPenilaian, error) {
+func (s *Service) SimpanKehadiran(ctx context.Context, a auth.Actor, pertemuanID uuid.UUID, body SimpanKehadiranRequest) ([]SiswaPenilaian, error) {
 	list, err := validasiKehadiran(body)
 	if err != nil {
 		return nil, err
@@ -272,7 +273,7 @@ func errorUbahPenilaian(err error) error {
 	return err
 }
 
-func validasiPenilaianBaru(a Aktor, body CreatePenilaianRequest) (NewPenilaian, error) {
+func validasiPenilaianBaru(a auth.Actor, body CreatePenilaianRequest) (NewPenilaian, error) {
 	rawSiswa := strings.TrimSpace(body.PertemuanSiswaID)
 	if rawSiswa == "" {
 		return NewPenilaian{}, httpx.BadRequest("Siswa pertemuan wajib dipilih", nil)

@@ -78,6 +78,23 @@ func FromContext(ctx context.Context) (Payload, bool) {
 	return p, ok
 }
 
+type Actor struct {
+	UserID  uuid.UUID
+	IsOwner bool
+}
+
+func CurrentUser(r *http.Request) (Actor, error) {
+	p, ok := FromContext(r.Context())
+	if !ok {
+		return Actor{}, httpx.Unauthorized("Kamu belum login", nil)
+	}
+	id, err := uuid.Parse(p.UserID)
+	if err != nil {
+		return Actor{}, httpx.Unauthorized("Token tidak valid", err)
+	}
+	return Actor{UserID: id, IsOwner: p.Role == RoleOwner}, nil
+}
+
 func CekSesi(ctx context.Context, store UserStore, payload Payload) error {
 	userID, err := uuid.Parse(payload.UserID)
 	if err != nil {

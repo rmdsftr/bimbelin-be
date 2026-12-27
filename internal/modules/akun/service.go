@@ -46,19 +46,26 @@ type googleVerifier interface {
 	VerifyIDToken(ctx context.Context, raw string) (oauth.GoogleUser, error)
 }
 
+type passwordQuota interface {
+	Take(ctx context.Context, key string) error
+	Release(ctx context.Context, key string)
+}
+
 type Service struct {
 	repo     repository
 	tokens   *auth.Token
 	sessions auth.UserStore
 	google   googleVerifier
+	quota    passwordQuota
 }
 
-func NewService(r repository, tokens *auth.Token, sessions auth.UserStore, google googleVerifier) *Service {
+func NewService(r repository, tokens *auth.Token, sessions auth.UserStore, google googleVerifier, quota passwordQuota) *Service {
 	return &Service{
 		repo:     r,
 		tokens:   tokens,
 		sessions: sessions,
 		google:   google,
+		quota:    quota,
 	}
 }
 
@@ -259,9 +266,14 @@ func (s *Service) cekBukti(ctx context.Context, akun Identity, body GantiPasswor
 	if body.PasswordLama == "" {
 		return httpx.BadRequest("Password lama wajib diisi", nil)
 	}
+	key := akun.ID.String()
+	if err := s.quota.Take(ctx, key); err != nil {
+		return err
+	}
 	if err := bcrypt.CompareHashAndPassword([]byte(*akun.PasswordHash), []byte(body.PasswordLama)); err != nil {
 		return httpx.BadRequest("Password lama salah", err)
 	}
+	s.quota.Release(ctx, key)
 	return nil
 }
 

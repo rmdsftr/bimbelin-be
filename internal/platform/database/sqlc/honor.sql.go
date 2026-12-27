@@ -69,8 +69,8 @@ func (q *Queries) CountTutorCalonHonor(ctx context.Context, search *string) (int
 }
 
 const createHonor = `-- name: CreateHonor :exec
-INSERT INTO honor (id, nomor, tanggal, tutor_id, subtotal, penyesuaian, catatan, created_by)
-VALUES ($1::uuid, $2::varchar, $3::date, $4::uuid, $5::numeric, $6::numeric, $7::text, $8::uuid)
+INSERT INTO honor (id, nomor, tanggal, tutor_id, role_tutor, subtotal, penyesuaian, catatan, created_by)
+VALUES ($1::uuid, $2::varchar, $3::date, $4::uuid, (SELECT u.role FROM users u WHERE u.id = $4::uuid), $5::numeric, $6::numeric, $7::text, $8::uuid)
 `
 
 type CreateHonorParams struct {

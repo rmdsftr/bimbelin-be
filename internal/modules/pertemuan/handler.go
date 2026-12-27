@@ -21,16 +21,16 @@ type service interface {
 	GetListPertemuan(ctx context.Context, p ListPertemuanParams) ([]PertemuanListItem, int64, error)
 	GetDetailPertemuan(ctx context.Context, id uuid.UUID) (DetailPertemuan, error)
 	GetDetailPertemuanUntukTutor(ctx context.Context, tutorID, id uuid.UUID) (DetailPertemuanUntukTutor, error)
-	SimpanMateriPertemuan(ctx context.Context, a Aktor, id uuid.UUID, body SimpanMateriRequest) ([]DetailMateri, error)
+	SimpanMateriPertemuan(ctx context.Context, a auth.Actor, id uuid.UUID, body SimpanMateriRequest) ([]DetailMateri, error)
 	TambahSiswaPertemuan(ctx context.Context, id uuid.UUID, body TambahSiswaRequest) (DetailPertemuan, error)
 	HapusSiswaPertemuan(ctx context.Context, id, siswaID uuid.UUID) (DetailPertemuan, error)
 	UbahSiswaPertemuan(ctx context.Context, id, siswaID uuid.UUID, body UbahSiswaRequest) (DetailPertemuan, error)
 	UbahTutorPertemuan(ctx context.Context, id, tutorID uuid.UUID, body UbahTutorRequest) (DetailPertemuan, error)
 	HapusTutorPertemuan(ctx context.Context, id, tutorID uuid.UUID) (DetailPertemuan, error)
 	TambahTutorPertemuan(ctx context.Context, id uuid.UUID, body TambahTutorRequest) (DetailPertemuan, error)
-	UbahStatusPertemuan(ctx context.Context, a Aktor, id uuid.UUID, body UbahStatusRequest) (DetailPertemuan, error)
-	UploadDokumentasi(ctx context.Context, a Aktor, id uuid.UUID, in UploadDokumentasiInput) ([]DetailDokumentasi, error)
-	HapusDokumentasi(ctx context.Context, a Aktor, id, dokumentasiID uuid.UUID) ([]DetailDokumentasi, error)
+	UbahStatusPertemuan(ctx context.Context, a auth.Actor, id uuid.UUID, body UbahStatusRequest) (DetailPertemuan, error)
+	UploadDokumentasi(ctx context.Context, a auth.Actor, id uuid.UUID, in UploadDokumentasiInput) ([]DetailDokumentasi, error)
+	HapusDokumentasi(ctx context.Context, a auth.Actor, id, dokumentasiID uuid.UUID) ([]DetailDokumentasi, error)
 }
 
 const (
@@ -50,15 +50,9 @@ func NewHandler(svc service) *Handler {
 }
 
 func (h *Handler) CreatePertemuan(w http.ResponseWriter, r *http.Request) {
-	p, ok := auth.FromContext(r.Context())
-	if !ok {
-		httpx.WriteError(w, r, httpx.Unauthorized("Kamu belum login", nil))
-		return
-	}
-
-	userID, err := uuid.Parse(p.UserID)
+	actor, err := auth.CurrentUser(r)
 	if err != nil {
-		httpx.WriteError(w, r, httpx.Unauthorized("Token tidak valid", err))
+		httpx.WriteError(w, r, err)
 		return
 	}
 
@@ -68,7 +62,7 @@ func (h *Handler) CreatePertemuan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	created, err := h.svc.CreatePertemuan(r.Context(), userID, body)
+	created, err := h.svc.CreatePertemuan(r.Context(), actor.UserID, body)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -109,13 +103,13 @@ func (h *Handler) DetailPertemuan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	a, err := aktorDari(r)
+	actor, err := auth.CurrentUser(r)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
 
-	if a.IsOwner {
+	if actor.IsOwner {
 		detail, err := h.svc.GetDetailPertemuan(r.Context(), id)
 		if err != nil {
 			httpx.WriteError(w, r, err)
@@ -125,7 +119,7 @@ func (h *Handler) DetailPertemuan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	detail, err := h.svc.GetDetailPertemuanUntukTutor(r.Context(), a.UserID, id)
+	detail, err := h.svc.GetDetailPertemuanUntukTutor(r.Context(), actor.UserID, id)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -140,7 +134,7 @@ func (h *Handler) SimpanMateriPertemuan(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	a, err := aktorDari(r)
+	actor, err := auth.CurrentUser(r)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -152,7 +146,7 @@ func (h *Handler) SimpanMateriPertemuan(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	materi, err := h.svc.SimpanMateriPertemuan(r.Context(), a, id, body)
+	materi, err := h.svc.SimpanMateriPertemuan(r.Context(), actor, id, body)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -312,7 +306,7 @@ func (h *Handler) UbahStatusPertemuan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	a, err := aktorDari(r)
+	actor, err := auth.CurrentUser(r)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -324,7 +318,7 @@ func (h *Handler) UbahStatusPertemuan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	detail, err := h.svc.UbahStatusPertemuan(r.Context(), a, id, body)
+	detail, err := h.svc.UbahStatusPertemuan(r.Context(), actor, id, body)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -334,11 +328,11 @@ func (h *Handler) UbahStatusPertemuan(w http.ResponseWriter, r *http.Request) {
 	if detail.Pertemuan.Status == statusBatal {
 		pesan = "Pertemuan berhasil dibatalkan"
 	}
-	if a.IsOwner {
+	if actor.IsOwner {
 		httpx.WriteResponse(w, http.StatusOK, pesan, detail)
 		return
 	}
-	hasil, _ := untukTutor(detail, a.UserID)
+	hasil, _ := untukTutor(detail, actor.UserID)
 	httpx.WriteResponse(w, http.StatusOK, pesan, hasil)
 }
 
@@ -349,7 +343,7 @@ func (h *Handler) UploadDokumentasi(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	a, err := aktorDari(r)
+	actor, err := auth.CurrentUser(r)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -364,7 +358,7 @@ func (h *Handler) UploadDokumentasi(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	list, err := h.svc.UploadDokumentasi(r.Context(), a, id, in)
+	list, err := h.svc.UploadDokumentasi(r.Context(), actor, id, in)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -386,13 +380,13 @@ func (h *Handler) HapusDokumentasi(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	a, err := aktorDari(r)
+	actor, err := auth.CurrentUser(r)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
 
-	list, err := h.svc.HapusDokumentasi(r.Context(), a, id, dokumentasiID)
+	list, err := h.svc.HapusDokumentasi(r.Context(), actor, id, dokumentasiID)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -432,16 +426,4 @@ func bacaFormDokumentasi(w http.ResponseWriter, r *http.Request) (UploadDokument
 	}
 
 	return UploadDokumentasiInput{Foto: form.File["foto"], Keterangan: form.Value["keterangan"]}, nil
-}
-
-func aktorDari(r *http.Request) (Aktor, error) {
-	p, ok := auth.FromContext(r.Context())
-	if !ok {
-		return Aktor{}, httpx.Unauthorized("Kamu belum login", nil)
-	}
-	userID, err := uuid.Parse(p.UserID)
-	if err != nil {
-		return Aktor{}, httpx.Unauthorized("Token tidak valid", err)
-	}
-	return Aktor{UserID: userID, IsOwner: p.Role == auth.RoleOwner}, nil
 }

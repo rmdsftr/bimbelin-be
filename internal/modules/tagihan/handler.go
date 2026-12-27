@@ -56,7 +56,7 @@ func (h *Handler) ListCalon(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) CreateTagihan(w http.ResponseWriter, r *http.Request) {
-	userID, err := userIDDari(r)
+	actor, err := auth.CurrentUser(r)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -68,7 +68,7 @@ func (h *Handler) CreateTagihan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	detail, err := h.svc.CreateTagihan(r.Context(), userID, body)
+	detail, err := h.svc.CreateTagihan(r.Context(), actor.UserID, body)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -256,7 +256,7 @@ func pathUUID(r *http.Request, nama string) (uuid.UUID, error) {
 }
 
 func (h *Handler) CatatPembayaran(w http.ResponseWriter, r *http.Request) {
-	userID, err := userIDDari(r)
+	actor, err := auth.CurrentUser(r)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -268,23 +268,11 @@ func (h *Handler) CatatPembayaran(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	detail, err := h.svc.CatatPembayaran(r.Context(), userID, body)
+	detail, err := h.svc.CatatPembayaran(r.Context(), actor.UserID, body)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
 
 	httpx.WriteResponse(w, http.StatusCreated, "Pembayaran berhasil dicatat", detail)
-}
-
-func userIDDari(r *http.Request) (uuid.UUID, error) {
-	p, ok := auth.FromContext(r.Context())
-	if !ok {
-		return uuid.Nil, httpx.Unauthorized("Kamu belum login", nil)
-	}
-	userID, err := uuid.Parse(p.UserID)
-	if err != nil {
-		return uuid.Nil, httpx.Unauthorized("Token tidak valid", err)
-	}
-	return userID, nil
 }

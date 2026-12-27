@@ -263,8 +263,3 @@ type PembayaranBaru struct {
 	Catatan      *string
 	CreatedBy    uuid.UUID
 }
-
-type Aktor struct {
-	UserID  uuid.UUID
-	IsOwner bool
-}
