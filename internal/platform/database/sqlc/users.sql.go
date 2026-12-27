@@ -51,6 +51,32 @@ func (q *Queries) CountUsers(ctx context.Context, arg CountUsersParams) (int64, 
 	return count, err
 }
 
+const createFirstOwner = `-- name: CreateFirstOwner :execrows
+INSERT INTO users (id, nama, email, password, role)
+SELECT $1::uuid, $2::varchar, $3::varchar, $4::varchar, 'owner'::role_enum
+WHERE NOT EXISTS (SELECT 1 FROM users WHERE role = 'owner')
+`
+
+type CreateFirstOwnerParams struct {
+	ID       uuid.UUID `json:"id"`
+	Nama     string    `json:"nama"`
+	Email    string    `json:"email"`
+	Password string    `json:"password"`
+}
+
+func (q *Queries) CreateFirstOwner(ctx context.Context, arg CreateFirstOwnerParams) (int64, error) {
+	result, err := q.db.Exec(ctx, createFirstOwner,
+		arg.ID,
+		arg.Nama,
+		arg.Email,
+		arg.Password,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const createUser = `-- name: CreateUser :one
 INSERT INTO users (id, nama, email, role, no_hp, nama_bank, no_rekening)
 VALUES ($1, $2, $3, $4, $5, $6, $7)

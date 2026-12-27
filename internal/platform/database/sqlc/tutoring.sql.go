@@ -99,6 +99,41 @@ func (q *Queries) CountPertemuanTutor(ctx context.Context, arg CountPertemuanTut
 	return count, err
 }
 
+const countSiswaByTutor = `-- name: CountSiswaByTutor :one
+SELECT COUNT(DISTINCT ps.siswa_id)
+FROM pertemuan_tutor pt
+JOIN pertemuan p ON p.id = pt.pertemuan_id
+JOIN pertemuan_siswa ps ON ps.pertemuan_id = p.id
+JOIN siswa s ON s.id = ps.siswa_id
+JOIN jenjang j ON j.id = s.jenjang_id
+JOIN mapel m ON m.id = p.mapel_id
+WHERE pt.tutor_id = $1::uuid AND p.status = 'selesai' AND ps.is_hadir
+  AND ($2::bigint IS NULL OR p.mapel_id = $2::bigint)
+  AND ($3::text IS NULL OR LOWER(j.nama_jenjang) = LOWER($3::text))
+  AND ($4::text IS NULL
+    OR s.nama_siswa ILIKE '%' || $4::text || '%'
+    OR m.nama_mapel ILIKE '%' || $4::text || '%')
+`
+
+type CountSiswaByTutorParams struct {
+	TutorID uuid.UUID `json:"tutor_id"`
+	MapelID *int64    `json:"mapel_id"`
+	Jenjang *string   `json:"jenjang"`
+	Search  *string   `json:"search"`
+}
+
+func (q *Queries) CountSiswaByTutor(ctx context.Context, arg CountSiswaByTutorParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countSiswaByTutor,
+		arg.TutorID,
+		arg.MapelID,
+		arg.Jenjang,
+		arg.Search,
+	)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const hapusTutorMapel = `-- name: HapusTutorMapel :execrows
 DELETE FROM mapel_tutor WHERE mapel_id = $1::bigint AND user_id = $2::uuid
 `
@@ -114,6 +149,49 @@ func (q *Queries) HapusTutorMapel(ctx context.Context, arg HapusTutorMapelParams
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const listMapelBySiswaTutor = `-- name: ListMapelBySiswaTutor :many
+SELECT ps.siswa_id, m.id, m.nama_mapel
+FROM pertemuan_tutor pt
+JOIN pertemuan p ON p.id = pt.pertemuan_id
+JOIN pertemuan_siswa ps ON ps.pertemuan_id = p.id
+JOIN mapel m ON m.id = p.mapel_id
+WHERE pt.tutor_id = $1::uuid AND p.status = 'selesai' AND ps.is_hadir
+  AND ps.siswa_id = ANY($2::uuid[])
+GROUP BY ps.siswa_id, m.id
+ORDER BY ps.siswa_id, LOWER(m.nama_mapel), m.id
+`
+
+type ListMapelBySiswaTutorParams struct {
+	TutorID  uuid.UUID   `json:"tutor_id"`
+	SiswaIds []uuid.UUID `json:"siswa_ids"`
+}
+
+type ListMapelBySiswaTutorRow struct {
+	SiswaID   uuid.UUID `json:"siswa_id"`
+	ID        int64     `json:"id"`
+	NamaMapel string    `json:"nama_mapel"`
+}
+
+func (q *Queries) ListMapelBySiswaTutor(ctx context.Context, arg ListMapelBySiswaTutorParams) ([]ListMapelBySiswaTutorRow, error) {
+	rows, err := q.db.Query(ctx, listMapelBySiswaTutor, arg.TutorID, arg.SiswaIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListMapelBySiswaTutorRow{}
+	for rows.Next() {
+		var i ListMapelBySiswaTutorRow
+		if err := rows.Scan(&i.SiswaID, &i.ID, &i.NamaMapel); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listMapelByTutor = `-- name: ListMapelByTutor :many
@@ -293,6 +371,75 @@ func (q *Queries) ListPertemuanTutor(ctx context.Context, arg ListPertemuanTutor
 			&i.Tanggal,
 			&i.JamMulai,
 			&i.DurasiMenit,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSiswaByTutor = `-- name: ListSiswaByTutor :many
+SELECT s.id, s.nama_siswa, s.kelas, j.nama_jenjang, s.sekolah
+FROM pertemuan_tutor pt
+JOIN pertemuan p ON p.id = pt.pertemuan_id
+JOIN pertemuan_siswa ps ON ps.pertemuan_id = p.id
+JOIN siswa s ON s.id = ps.siswa_id
+JOIN jenjang j ON j.id = s.jenjang_id
+JOIN mapel m ON m.id = p.mapel_id
+WHERE pt.tutor_id = $1::uuid AND p.status = 'selesai' AND ps.is_hadir
+  AND ($2::bigint IS NULL OR p.mapel_id = $2::bigint)
+  AND ($3::text IS NULL OR LOWER(j.nama_jenjang) = LOWER($3::text))
+  AND ($4::text IS NULL
+    OR s.nama_siswa ILIKE '%' || $4::text || '%'
+    OR m.nama_mapel ILIKE '%' || $4::text || '%')
+GROUP BY s.id, j.id
+ORDER BY LOWER(s.nama_siswa), s.id
+LIMIT $6 OFFSET $5
+`
+
+type ListSiswaByTutorParams struct {
+	TutorID uuid.UUID `json:"tutor_id"`
+	MapelID *int64    `json:"mapel_id"`
+	Jenjang *string   `json:"jenjang"`
+	Search  *string   `json:"search"`
+	Off     int32     `json:"off"`
+	Lim     int32     `json:"lim"`
+}
+
+type ListSiswaByTutorRow struct {
+	ID          uuid.UUID `json:"id"`
+	NamaSiswa   string    `json:"nama_siswa"`
+	Kelas       int16     `json:"kelas"`
+	NamaJenjang string    `json:"nama_jenjang"`
+	Sekolah     string    `json:"sekolah"`
+}
+
+func (q *Queries) ListSiswaByTutor(ctx context.Context, arg ListSiswaByTutorParams) ([]ListSiswaByTutorRow, error) {
+	rows, err := q.db.Query(ctx, listSiswaByTutor,
+		arg.TutorID,
+		arg.MapelID,
+		arg.Jenjang,
+		arg.Search,
+		arg.Off,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSiswaByTutorRow{}
+	for rows.Next() {
+		var i ListSiswaByTutorRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.NamaSiswa,
+			&i.Kelas,
+			&i.NamaJenjang,
+			&i.Sekolah,
 		); err != nil {
 			return nil, err
 		}

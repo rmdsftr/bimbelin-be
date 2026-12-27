@@ -7,7 +7,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 
-	"bimbelin/internal/platform/pagination"
+	"bimbelin/internal/helpers/pagination"
 )
 
 type NewPertemuan struct {

@@ -161,6 +161,9 @@ func cekHonorTutor(u UbahTutor, t TutorUntukUbah) error {
 	if total.IsNegative() {
 		return &TotalHonorMinus{Nama: t.Nama}
 	}
+	if total.LessThanOrEqual(t.Honor.Add(t.HonorTambahan)) {
+		return nil
+	}
 	return cekTotalHonor(t.TotalHonorLain.Add(total), t.TotalPertemuan)
 }
 

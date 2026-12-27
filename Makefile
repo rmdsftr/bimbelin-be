@@ -1,6 +1,9 @@
 run:
 	go run -tags noasm ./cmd/api
 
+build:
+	go build -tags noasm -o api ./cmd/api
+
 migrate-up:
 	go run ./cmd/migrate up
 
@@ -10,5 +13,5 @@ migrate-down:
 migrate-status:
 	go run ./cmd/migrate status
 
-seed:
-	go run ./cmd/seed
+owner:
+	go run -tags noasm ./cmd/owner

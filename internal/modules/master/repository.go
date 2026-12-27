@@ -1,9 +1,9 @@
 package master
 
 import (
+	"bimbelin/internal/helpers/pagination"
 	"bimbelin/internal/platform/database/sqlc"
 	"bimbelin/internal/platform/middleware/auth"
-	"bimbelin/internal/platform/pagination"
 	"context"
 	"errors"
 	"fmt"

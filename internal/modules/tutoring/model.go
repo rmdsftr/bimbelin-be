@@ -7,7 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"bimbelin/internal/platform/pagination"
+	"bimbelin/internal/helpers/pagination"
 )
 
 var ErrMapelTidakDitemukan = errors.New("mapel tidak ditemukan")
@@ -110,4 +110,26 @@ type MapelPerTutor struct {
 	ID          int64  `json:"id"`
 	NamaMapel   string `json:"nama_mapel"`
 	TotalMateri int64  `json:"total_materi"`
+}
+
+type SiswaTutorFilter struct {
+	TutorID uuid.UUID
+	Search  *string
+	MapelID *int64
+	Jenjang *string
+	Paging  pagination.Params
+}
+
+type SiswaPerTutor struct {
+	SiswaID     uuid.UUID    `json:"siswa_id"`
+	NamaSiswa   string       `json:"nama_siswa"`
+	Kelas       int16        `json:"kelas"`
+	NamaJenjang string       `json:"nama_jenjang"`
+	NamaSekolah string       `json:"nama_sekolah"`
+	Mapel       []MapelSiswa `json:"mapel"`
+}
+
+type MapelSiswa struct {
+	MapelID   int64  `json:"mapel_id"`
+	NamaMapel string `json:"nama_mapel"`
 }

@@ -69,6 +69,11 @@ INSERT INTO users (id, nama, email, role, no_hp, nama_bank, no_rekening)
 VALUES (@id, @nama, @email, @role, sqlc.narg(no_hp), sqlc.narg(nama_bank), sqlc.narg(no_rekening))
 RETURNING id, nama, email, role, foto, is_active;
 
+-- name: CreateFirstOwner :execrows
+INSERT INTO users (id, nama, email, password, role)
+SELECT @id::uuid, @nama::varchar, @email::varchar, @password::varchar, 'owner'::role_enum
+WHERE NOT EXISTS (SELECT 1 FROM users WHERE role = 'owner');
+
 -- name: LockStatusUser :one
 SELECT is_active FROM users WHERE id = $1 FOR NO KEY UPDATE;
 

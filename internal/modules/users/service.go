@@ -13,10 +13,11 @@ import (
 
 	"github.com/google/uuid"
 
+	"bimbelin/internal/helpers/optional"
+	"bimbelin/internal/helpers/password"
+	"bimbelin/internal/helpers/photo"
 	"bimbelin/internal/platform/httpx"
 	"bimbelin/internal/platform/middleware/auth"
-	"bimbelin/internal/platform/optional"
-	"bimbelin/internal/platform/photo"
 )
 
 const maksUkuranFoto = 10 << 20
@@ -34,6 +35,7 @@ type repository interface {
 	GetListUsers(ctx context.Context, f UserFilter) ([]User, error)
 	CountTotalUsers(ctx context.Context, f UserFilter) (int64, error)
 	CreateUser(ctx context.Context, u NewUser) (User, error)
+	CreateFirstOwner(ctx context.Context, u NewUser, passwordHash string) error
 	GetRingkasan(ctx context.Context) (RingkasanUsers, error)
 }
 
@@ -357,6 +359,25 @@ func (s *Service) CreateUser(ctx context.Context, body CreateUserRequest) (User,
 		return User{}, err
 	}
 	return created, nil
+}
+
+func (s *Service) CreateFirstOwner(ctx context.Context, in NewOwner) (string, error) {
+	u, err := validasiAkunBaru(CreateUserRequest{Nama: in.Nama, Email: in.Email, Role: auth.RoleOwner})
+	if err != nil {
+		return "", err
+	}
+	if err := password.Validate("Password", in.Password); err != nil {
+		return "", err
+	}
+
+	hash, err := password.Hash(in.Password)
+	if err != nil {
+		return "", err
+	}
+	if err := s.repo.CreateFirstOwner(ctx, u, hash); err != nil {
+		return "", err
+	}
+	return u.Email, nil
 }
 
 func validasiAkunBaru(body CreateUserRequest) (NewUser, error) {

@@ -37,6 +37,7 @@ type Server struct {
 	ShutdownTimeout   time.Duration
 
 	TrustedProxies []netip.Prefix
+	AllowedOrigins []string
 }
 
 type DB struct {
@@ -79,6 +80,12 @@ type Cloudflare struct {
 	Bucket          string
 }
 
+type Owner struct {
+	Name     string
+	Email    string
+	Password string
+}
+
 type AI struct {
 	APIKey    string
 	Model     string
@@ -86,8 +93,8 @@ type AI struct {
 }
 
 func Load() (Config, error) {
-	if err := godotenv.Load(); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return Config{}, fmt.Errorf("config gagal memuat env: %w", err)
+	if err := loadEnv(); err != nil {
+		return Config{}, err
 	}
 
 	var l loader
@@ -103,6 +110,7 @@ func Load() (Config, error) {
 			ShutdownTimeout:   l.dur("SERVER_SHUTDOWN_TIMEOUT", 10*time.Second),
 
 			TrustedProxies: l.prefixes("TRUSTED_PROXIES"),
+			AllowedOrigins: l.origins("CORS_ALLOWED_ORIGINS"),
 		},
 		DB: DB{
 			Host:     l.str("DB_HOST", "localhost"),
@@ -168,12 +176,38 @@ func Load() (Config, error) {
 	return cfg, nil
 }
 
+func LoadOwner() (Owner, error) {
+	if err := loadEnv(); err != nil {
+		return Owner{}, err
+	}
+
+	var l loader
+	l.required("OWNER_PASSWORD")
+	owner := Owner{
+		Name:     l.str("OWNER_NAME", "Owner"),
+		Email:    l.required("OWNER_EMAIL"),
+		Password: os.Getenv("OWNER_PASSWORD"),
+	}
+
+	if err := l.err(); err != nil {
+		return Owner{}, err
+	}
+	return owner, nil
+}
+
+func loadEnv() error {
+	if err := godotenv.Load(); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("config gagal memuat env: %w", err)
+	}
+	return nil
+}
+
 func (s Server) Addr() string {
 	return s.addr
 }
 
 func (db DB) DSN() string {
-	q := url.Values{"sslmode": {db.SSLMode}}
+	q := url.Values{"sslmode": {db.SSLMode}, "timezone": {"Asia/Jakarta"}}
 	if db.QueryTimeout > 0 {
 		batas := (db.QueryTimeout + 2*time.Second).Milliseconds()
 		q.Set("statement_timeout", strconv.FormatInt(batas, 10))
@@ -267,6 +301,30 @@ func (l *loader) prefixes(key string) []netip.Prefix {
 		list = append(list, p.Masked())
 	}
 	return list
+}
+
+func (l *loader) origins(key string) []string {
+	var list []string
+	for s := range strings.SplitSeq(l.required(key), ",") {
+		s = strings.ToLower(strings.TrimSpace(s))
+		if s == "" {
+			continue
+		}
+		if !validOrigin(s) {
+			l.errs = append(l.errs, fmt.Errorf("%s harus berisi origin seperti https://contoh.com tanpa garis miring di akhir, dapat %q", key, s))
+			continue
+		}
+		list = append(list, s)
+	}
+	return list
+}
+
+func validOrigin(s string) bool {
+	u, err := url.Parse(s)
+	if err != nil || u.Hostname() == "" || strings.Contains(u.Host, "*") {
+		return false
+	}
+	return (u.Scheme == "http" || u.Scheme == "https") && s == u.Scheme+"://"+u.Host
 }
 
 func (l *loader) err() error {

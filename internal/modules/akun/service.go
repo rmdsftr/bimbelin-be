@@ -4,32 +4,25 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"fmt"
 	"net/mail"
 	"strings"
 	"sync"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
 
+	"bimbelin/internal/helpers/password"
 	"bimbelin/internal/platform/httpx"
 	"bimbelin/internal/platform/middleware/auth"
 	"bimbelin/internal/sources/oauth"
 )
 
-const (
-	bcryptCost       = 12
-	minPassword      = 8
-	maksPasswordByte = 72
-)
-
 var dummyHash = sync.OnceValue(func() []byte {
-	h, err := bcrypt.GenerateFromPassword([]byte("bukan-password-siapa-pun"), bcryptCost)
+	h, err := password.Hash("bukan-password-siapa-pun")
 	if err != nil {
 		panic(err)
 	}
-	return h
+	return []byte(h)
 })
 
 type repository interface {
@@ -212,15 +205,15 @@ func (s *Service) GantiPassword(ctx context.Context, p auth.Payload, body GantiP
 		}
 	}
 
-	hash, err := bcrypt.GenerateFromPassword([]byte(body.PasswordBaru), bcryptCost)
+	hash, err := password.Hash(body.PasswordBaru)
 	if err != nil {
-		return false, fmt.Errorf("hash password: %w", err)
+		return false, err
 	}
 
 	err = s.repo.GantiPassword(ctx, GantiPassword{
 		ID:       id,
 		HashLama: akun.PasswordHash,
-		HashBaru: string(hash),
+		HashBaru: hash,
 		Sesi:     p.WebSessionID,
 	})
 	if errors.Is(err, ErrPasswordBerubah) {
@@ -233,14 +226,8 @@ func (s *Service) GantiPassword(ctx context.Context, p auth.Payload, body GantiP
 }
 
 func cekPasswordBaru(body GantiPasswordRequest) error {
-	if strings.TrimSpace(body.PasswordBaru) == "" {
-		return httpx.BadRequest("Password baru wajib diisi", nil)
-	}
-	if utf8.RuneCountInString(body.PasswordBaru) < minPassword {
-		return httpx.BadRequest(fmt.Sprintf("Password baru minimal %d karakter", minPassword), nil)
-	}
-	if len(body.PasswordBaru) > maksPasswordByte {
-		return httpx.BadRequest("Password baru terlalu panjang", nil)
+	if err := password.Validate("Password baru", body.PasswordBaru); err != nil {
+		return err
 	}
 	if body.PasswordLama != "" && strings.TrimSpace(body.IDToken) != "" {
 		return httpx.BadRequest("Kirim password lama atau konfirmasi Google, salah satu saja", nil)

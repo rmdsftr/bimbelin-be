@@ -11,8 +11,8 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"bimbelin/internal/helpers/pagination"
 	"bimbelin/internal/platform/database/sqlc"
-	"bimbelin/internal/platform/pagination"
 )
 
 type Repository struct {
@@ -268,6 +268,68 @@ func (r *Repository) GetListMapelTutor(ctx context.Context, tutorID uuid.UUID, p
 			ID:          row.ID,
 			NamaMapel:   row.NamaMapel,
 			TotalMateri: row.TotalMateri,
+		})
+	}
+	return list, total, nil
+}
+
+func (r *Repository) GetListSiswaTutor(ctx context.Context, f SiswaTutorFilter) ([]SiswaPerTutor, int64, error) {
+	rows, err := r.q.ListSiswaByTutor(ctx, sqlc.ListSiswaByTutorParams{
+		TutorID: f.TutorID,
+		MapelID: f.MapelID,
+		Jenjang: f.Jenjang,
+		Search:  f.Search,
+		Lim:     f.Paging.Limit(),
+		Off:     f.Paging.Offset(),
+	})
+	if err != nil {
+		return nil, 0, fmt.Errorf("ambil daftar siswa tutor: %w", err)
+	}
+
+	total, err := r.q.CountSiswaByTutor(ctx, sqlc.CountSiswaByTutorParams{
+		TutorID: f.TutorID,
+		MapelID: f.MapelID,
+		Jenjang: f.Jenjang,
+		Search:  f.Search,
+	})
+	if err != nil {
+		return nil, 0, fmt.Errorf("hitung siswa tutor: %w", err)
+	}
+
+	list := make([]SiswaPerTutor, 0, len(rows))
+	if len(rows) == 0 {
+		return list, total, nil
+	}
+
+	ids := make([]uuid.UUID, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.ID)
+	}
+
+	mapelRows, err := r.q.ListMapelBySiswaTutor(ctx, sqlc.ListMapelBySiswaTutorParams{
+		TutorID:  f.TutorID,
+		SiswaIds: ids,
+	})
+	if err != nil {
+		return nil, 0, fmt.Errorf("ambil mapel siswa tutor: %w", err)
+	}
+	mapel := make(map[uuid.UUID][]MapelSiswa, len(rows))
+	for _, row := range mapelRows {
+		mapel[row.SiswaID] = append(mapel[row.SiswaID], MapelSiswa{MapelID: row.ID, NamaMapel: row.NamaMapel})
+	}
+
+	for _, row := range rows {
+		m := mapel[row.ID]
+		if m == nil {
+			m = []MapelSiswa{}
+		}
+		list = append(list, SiswaPerTutor{
+			SiswaID:     row.ID,
+			NamaSiswa:   row.NamaSiswa,
+			Kelas:       row.Kelas,
+			NamaJenjang: row.NamaJenjang,
+			NamaSekolah: row.Sekolah,
+			Mapel:       m,
 		})
 	}
 	return list, total, nil

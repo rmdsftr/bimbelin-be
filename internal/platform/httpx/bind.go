@@ -81,6 +81,29 @@ func PathUUID(r *http.Request, key string) (uuid.UUID, error) {
 	return id, nil
 }
 
+func QueryString(r *http.Request, key string) *string {
+	value := strings.TrimSpace(r.URL.Query().Get(key))
+	if value == "" {
+		return nil
+	}
+	return &value
+}
+
+func QueryInt64(r *http.Request, key string) (*int64, error) {
+	value := QueryString(r, key)
+	if value == nil {
+		return nil, nil
+	}
+	n, err := strconv.ParseInt(*value, 10, 64)
+	if err != nil {
+		return nil, BadRequest(fmt.Sprintf("Query %s harus berupa angka", key), err)
+	}
+	if n < 1 {
+		return nil, BadRequest(fmt.Sprintf("Query %s tidak valid", key), nil)
+	}
+	return &n, nil
+}
+
 func QueryInt(r *http.Request, key string, fallback int) (int, error) {
 	value := strings.TrimSpace(r.URL.Query().Get(key))
 	if value == "" {

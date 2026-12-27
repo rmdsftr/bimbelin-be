@@ -10,8 +10,8 @@ import (
 
 	"github.com/google/uuid"
 
+	"bimbelin/internal/helpers/pagination"
 	"bimbelin/internal/platform/httpx"
-	"bimbelin/internal/platform/pagination"
 )
 
 type repository interface {
@@ -21,6 +21,7 @@ type repository interface {
 	GetListPertemuanTutor(ctx context.Context, f PertemuanTutorFilter) ([]PertemuanTutor, int64, error)
 	TutorAda(ctx context.Context, id uuid.UUID) (bool, error)
 	GetListMapelTutor(ctx context.Context, tutorID uuid.UUID, paging pagination.Params) ([]MapelPerTutor, int64, error)
+	GetListSiswaTutor(ctx context.Context, f SiswaTutorFilter) ([]SiswaPerTutor, int64, error)
 }
 
 type Service struct {
@@ -105,12 +106,8 @@ func (s *Service) GetListPertemuanTutor(ctx context.Context, tutorID uuid.UUID, 
 		return nil, 0, err
 	}
 	if total == 0 {
-		ada, err := s.repo.TutorAda(ctx, tutorID)
-		if err != nil {
+		if err := s.cekTutorAda(ctx, tutorID); err != nil {
 			return nil, 0, err
-		}
-		if !ada {
-			return nil, 0, httpx.NotFound("Tutor tidak ditemukan", ErrTutorTidakDitemukan)
 		}
 	}
 	return items, total, nil
@@ -122,15 +119,35 @@ func (s *Service) GetListMapelTutor(ctx context.Context, tutorID uuid.UUID, pagi
 		return nil, 0, err
 	}
 	if total == 0 {
-		ada, err := s.repo.TutorAda(ctx, tutorID)
-		if err != nil {
+		if err := s.cekTutorAda(ctx, tutorID); err != nil {
 			return nil, 0, err
-		}
-		if !ada {
-			return nil, 0, httpx.NotFound("Tutor tidak ditemukan", ErrTutorTidakDitemukan)
 		}
 	}
 	return items, total, nil
+}
+
+func (s *Service) GetListSiswaTutor(ctx context.Context, f SiswaTutorFilter) ([]SiswaPerTutor, int64, error) {
+	items, total, err := s.repo.GetListSiswaTutor(ctx, f)
+	if err != nil {
+		return nil, 0, err
+	}
+	if total == 0 {
+		if err := s.cekTutorAda(ctx, f.TutorID); err != nil {
+			return nil, 0, err
+		}
+	}
+	return items, total, nil
+}
+
+func (s *Service) cekTutorAda(ctx context.Context, id uuid.UUID) error {
+	ada, err := s.repo.TutorAda(ctx, id)
+	if err != nil {
+		return err
+	}
+	if !ada {
+		return ErrTutorTidakDitemukan
+	}
+	return nil
 }
 
 func buildFilter(p ListTutorMapelParams) (TutorMapelFilter, error) {

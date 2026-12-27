@@ -5,8 +5,8 @@ import (
 
 	"github.com/shopspring/decimal"
 
-	"bimbelin/internal/platform/optional"
-	"bimbelin/internal/platform/pagination"
+	"bimbelin/internal/helpers/optional"
+	"bimbelin/internal/helpers/pagination"
 )
 
 type CreatePertemuanRequest struct {

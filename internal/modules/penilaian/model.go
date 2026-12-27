@@ -7,7 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"bimbelin/internal/platform/pagination"
+	"bimbelin/internal/helpers/pagination"
 )
 
 var ErrPertemuanSiswaTidakDitemukan = errors.New("pertemuan siswa tidak ditemukan")

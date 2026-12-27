@@ -7,8 +7,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"bimbelin/internal/platform/optional"
-	"bimbelin/internal/platform/pagination"
+	"bimbelin/internal/helpers/optional"
+	"bimbelin/internal/helpers/pagination"
 	"bimbelin/internal/sources/ai"
 )
 

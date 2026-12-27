@@ -114,3 +114,47 @@ SELECT COUNT(*)
 FROM mapel_tutor tm
 JOIN mapel m ON m.id = tm.mapel_id
 WHERE tm.user_id = @tutor_id::uuid AND m.is_active;
+
+-- name: ListSiswaByTutor :many
+SELECT s.id, s.nama_siswa, s.kelas, j.nama_jenjang, s.sekolah
+FROM pertemuan_tutor pt
+JOIN pertemuan p ON p.id = pt.pertemuan_id
+JOIN pertemuan_siswa ps ON ps.pertemuan_id = p.id
+JOIN siswa s ON s.id = ps.siswa_id
+JOIN jenjang j ON j.id = s.jenjang_id
+JOIN mapel m ON m.id = p.mapel_id
+WHERE pt.tutor_id = @tutor_id::uuid AND p.status = 'selesai' AND ps.is_hadir
+  AND (sqlc.narg(mapel_id)::bigint IS NULL OR p.mapel_id = sqlc.narg(mapel_id)::bigint)
+  AND (sqlc.narg(jenjang)::text IS NULL OR LOWER(j.nama_jenjang) = LOWER(sqlc.narg(jenjang)::text))
+  AND (sqlc.narg(search)::text IS NULL
+    OR s.nama_siswa ILIKE '%' || sqlc.narg(search)::text || '%'
+    OR m.nama_mapel ILIKE '%' || sqlc.narg(search)::text || '%')
+GROUP BY s.id, j.id
+ORDER BY LOWER(s.nama_siswa), s.id
+LIMIT sqlc.arg(lim) OFFSET sqlc.arg(off);
+
+-- name: CountSiswaByTutor :one
+SELECT COUNT(DISTINCT ps.siswa_id)
+FROM pertemuan_tutor pt
+JOIN pertemuan p ON p.id = pt.pertemuan_id
+JOIN pertemuan_siswa ps ON ps.pertemuan_id = p.id
+JOIN siswa s ON s.id = ps.siswa_id
+JOIN jenjang j ON j.id = s.jenjang_id
+JOIN mapel m ON m.id = p.mapel_id
+WHERE pt.tutor_id = @tutor_id::uuid AND p.status = 'selesai' AND ps.is_hadir
+  AND (sqlc.narg(mapel_id)::bigint IS NULL OR p.mapel_id = sqlc.narg(mapel_id)::bigint)
+  AND (sqlc.narg(jenjang)::text IS NULL OR LOWER(j.nama_jenjang) = LOWER(sqlc.narg(jenjang)::text))
+  AND (sqlc.narg(search)::text IS NULL
+    OR s.nama_siswa ILIKE '%' || sqlc.narg(search)::text || '%'
+    OR m.nama_mapel ILIKE '%' || sqlc.narg(search)::text || '%');
+
+-- name: ListMapelBySiswaTutor :many
+SELECT ps.siswa_id, m.id, m.nama_mapel
+FROM pertemuan_tutor pt
+JOIN pertemuan p ON p.id = pt.pertemuan_id
+JOIN pertemuan_siswa ps ON ps.pertemuan_id = p.id
+JOIN mapel m ON m.id = p.mapel_id
+WHERE pt.tutor_id = @tutor_id::uuid AND p.status = 'selesai' AND ps.is_hadir
+  AND ps.siswa_id = ANY(@siswa_ids::uuid[])
+GROUP BY ps.siswa_id, m.id
+ORDER BY ps.siswa_id, LOWER(m.nama_mapel), m.id;

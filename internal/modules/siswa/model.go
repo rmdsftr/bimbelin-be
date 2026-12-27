@@ -8,8 +8,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 
-	"bimbelin/internal/platform/optional"
-	"bimbelin/internal/platform/pagination"
+	"bimbelin/internal/helpers/optional"
+	"bimbelin/internal/helpers/pagination"
 )
 
 var ErrNISNSudahTerdaftar = errors.New("nisn sudah terdaftar")

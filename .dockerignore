@@ -1,0 +1,12 @@
+.git
+.gitignore
+.dockerignore
+.env
+.env.*
+Dockerfile
+compose.yaml
+Makefile
+bin
+tmp
+*.exe
+*.log

@@ -6,8 +6,8 @@ import (
 
 	"github.com/google/uuid"
 
+	"bimbelin/internal/helpers/pagination"
 	"bimbelin/internal/platform/httpx"
-	"bimbelin/internal/platform/pagination"
 )
 
 type service interface {
@@ -16,6 +16,7 @@ type service interface {
 	HapusTutorMapel(ctx context.Context, mapelID int64, userID uuid.UUID) error
 	GetListPertemuanTutor(ctx context.Context, tutorID uuid.UUID, p ListPertemuanTutorParams) ([]PertemuanTutor, int64, error)
 	GetListMapelTutor(ctx context.Context, tutorID uuid.UUID, paging pagination.Params) ([]MapelPerTutor, int64, error)
+	GetListSiswaTutor(ctx context.Context, f SiswaTutorFilter) ([]SiswaPerTutor, int64, error)
 }
 
 type Handler struct {
@@ -81,7 +82,7 @@ func (h *Handler) ListMapelTutor(w http.ResponseWriter, r *http.Request) {
 
 	items, total, err := h.svc.GetListMapelTutor(r.Context(), tutorID, paging)
 	if err != nil {
-		httpx.WriteError(w, r, err)
+		httpx.WriteError(w, r, errorTutor(err))
 		return
 	}
 
@@ -133,9 +134,43 @@ func (h *Handler) ListPertemuanTutor(w http.ResponseWriter, r *http.Request) {
 		Paging:        paging,
 	})
 	if err != nil {
-		httpx.WriteError(w, r, err)
+		httpx.WriteError(w, r, errorTutor(err))
 		return
 	}
 
 	httpx.WriteResponse(w, http.StatusOK, "List pertemuan tutor berhasil diambil", pagination.NewPage(items, total, paging))
+}
+
+func (h *Handler) ListSiswaTutor(w http.ResponseWriter, r *http.Request) {
+	tutorID, err := httpx.PathUUID(r, "tutor_id")
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	paging, err := pagination.FromRequest(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	mapelID, err := httpx.QueryInt64(r, "mapel_id")
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	items, total, err := h.svc.GetListSiswaTutor(r.Context(), SiswaTutorFilter{
+		TutorID: tutorID,
+		Search:  httpx.QueryString(r, "search"),
+		MapelID: mapelID,
+		Jenjang: httpx.QueryString(r, "jenjang"),
+		Paging:  paging,
+	})
+	if err != nil {
+		httpx.WriteError(w, r, errorTutor(err))
+		return
+	}
+
+	httpx.WriteResponse(w, http.StatusOK, "List siswa tutor berhasil diambil", pagination.NewPage(items, total, paging))
 }

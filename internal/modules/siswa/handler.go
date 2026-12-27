@@ -6,8 +6,8 @@ import (
 
 	"github.com/google/uuid"
 
+	"bimbelin/internal/helpers/pagination"
 	"bimbelin/internal/platform/httpx"
-	"bimbelin/internal/platform/pagination"
 )
 
 type service interface {

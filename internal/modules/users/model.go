@@ -10,8 +10,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"bimbelin/internal/platform/optional"
-	"bimbelin/internal/platform/pagination"
+	"bimbelin/internal/helpers/optional"
+	"bimbelin/internal/helpers/pagination"
 )
 
 var (
@@ -19,6 +19,7 @@ var (
 	ErrEmailSudahTerdaftar = errors.New("email sudah terdaftar")
 	ErrAkunDipakai         = errors.New("akun sudah punya riwayat")
 	ErrFotoBelumAda        = errors.New("foto profil belum ada")
+	ErrOwnerSudahAda       = errors.New("akun owner sudah ada, tidak ada yang diubah")
 )
 
 type PenyimpananFoto interface {
@@ -112,6 +113,12 @@ type NewUser struct {
 	NoHp       *string
 	NamaBank   *string
 	NoRekening *string
+}
+
+type NewOwner struct {
+	Nama     string
+	Email    string
+	Password string
 }
 
 type userListItemResponse struct {

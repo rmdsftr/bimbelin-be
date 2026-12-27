@@ -21,6 +21,7 @@ import (
 	"bimbelin/internal/platform/database/sqlc"
 	"bimbelin/internal/platform/httpx"
 	"bimbelin/internal/platform/middleware/auth"
+	"bimbelin/internal/platform/middleware/cors"
 	"bimbelin/internal/platform/middleware/logger"
 	"bimbelin/internal/platform/middleware/ratelimit"
 	"bimbelin/internal/platform/middleware/recovery"
@@ -70,6 +71,7 @@ func New(db *pgxpool.Pool, rdb *redis.Client, cfg config.Config) http.Handler {
 	var handler http.Handler = mux
 	handler = l.global(handler)
 	handler = recovery.New(handler)
+	handler = cors.New(cfg.Server.AllowedOrigins)(handler)
 	handler = logger.New(handler)
 	handler = requestid.New(handler)
 

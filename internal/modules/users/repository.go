@@ -361,8 +361,7 @@ func (r *Repository) CreateUser(ctx context.Context, u NewUser) (User, error) {
 		NamaBank:   u.NamaBank,
 		NoRekening: u.NoRekening,
 	})
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "users_email_lower_key" {
+	if emailSudahTerdaftar(err) {
 		return User{}, ErrEmailSudahTerdaftar
 	}
 	if err != nil {
@@ -377,6 +376,30 @@ func (r *Repository) CreateUser(ctx context.Context, u NewUser) (User, error) {
 		Foto:     row.Foto,
 		IsActive: row.IsActive,
 	}, nil
+}
+
+func (r *Repository) CreateFirstOwner(ctx context.Context, u NewUser, passwordHash string) error {
+	n, err := r.q.CreateFirstOwner(ctx, sqlc.CreateFirstOwnerParams{
+		ID:       uuid.New(),
+		Nama:     u.Nama,
+		Email:    u.Email,
+		Password: passwordHash,
+	})
+	if emailSudahTerdaftar(err) {
+		return ErrEmailSudahTerdaftar
+	}
+	if err != nil {
+		return fmt.Errorf("simpan akun owner pertama: %w", err)
+	}
+	if n == 0 {
+		return ErrOwnerSudahAda
+	}
+	return nil
+}
+
+func emailSudahTerdaftar(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "users_email_lower_key"
 }
 
 func (r *Repository) GetRingkasan(ctx context.Context) (RingkasanUsers, error) {

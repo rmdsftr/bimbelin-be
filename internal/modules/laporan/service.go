@@ -12,8 +12,8 @@ import (
 
 	"github.com/google/uuid"
 
+	"bimbelin/internal/helpers/optional"
 	"bimbelin/internal/platform/httpx"
-	"bimbelin/internal/platform/optional"
 	"bimbelin/internal/sources/ai"
 )
 

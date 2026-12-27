@@ -32,11 +32,13 @@ type Querier interface {
 	CountPertemuanPenilaianSiswa(ctx context.Context, arg CountPertemuanPenilaianSiswaParams) (int64, error)
 	CountPertemuanTutor(ctx context.Context, arg CountPertemuanTutorParams) (int64, error)
 	CountSiswa(ctx context.Context, arg CountSiswaParams) (int64, error)
+	CountSiswaByTutor(ctx context.Context, arg CountSiswaByTutorParams) (int64, error)
 	CountSiswaCalonTagihan(ctx context.Context, search *string) (int64, error)
 	CountTagihan(ctx context.Context, arg CountTagihanParams) (int64, error)
 	CountTutorCalonHonor(ctx context.Context, search *string) (int64, error)
 	CountUsers(ctx context.Context, arg CountUsersParams) (int64, error)
 	CreateDokumentasiPertemuan(ctx context.Context, arg CreateDokumentasiPertemuanParams) error
+	CreateFirstOwner(ctx context.Context, arg CreateFirstOwnerParams) (int64, error)
 	CreateHonor(ctx context.Context, arg CreateHonorParams) error
 	CreateHonorItem(ctx context.Context, arg CreateHonorItemParams) error
 	CreateJenjang(ctx context.Context, arg CreateJenjangParams) error
@@ -141,6 +143,7 @@ type Querier interface {
 	ListKomponenPenilaianPertemuan(ctx context.Context, arg ListKomponenPenilaianPertemuanParams) ([]ListKomponenPenilaianPertemuanRow, error)
 	ListLaporanSiswa(ctx context.Context, arg ListLaporanSiswaParams) ([]ListLaporanSiswaRow, error)
 	ListMapel(ctx context.Context, arg ListMapelParams) ([]ListMapelRow, error)
+	ListMapelBySiswaTutor(ctx context.Context, arg ListMapelBySiswaTutorParams) ([]ListMapelBySiswaTutorRow, error)
 	ListMapelByTutor(ctx context.Context, arg ListMapelByTutorParams) ([]ListMapelByTutorRow, error)
 	ListMapelTutor(ctx context.Context, arg ListMapelTutorParams) ([]Mapel, error)
 	ListMateri(ctx context.Context, arg ListMateriParams) ([]ListMateriRow, error)
@@ -159,6 +162,7 @@ type Querier interface {
 	ListSekolah(ctx context.Context, search *string) ([]string, error)
 	ListSiswa(ctx context.Context, arg ListSiswaParams) ([]ListSiswaRow, error)
 	ListSiswaByPertemuan(ctx context.Context, ids []uuid.UUID) ([]ListSiswaByPertemuanRow, error)
+	ListSiswaByTutor(ctx context.Context, arg ListSiswaByTutorParams) ([]ListSiswaByTutorRow, error)
 	ListSiswaCalonTagihan(ctx context.Context, arg ListSiswaCalonTagihanParams) ([]ListSiswaCalonTagihanRow, error)
 	ListSiswaDetailPertemuan(ctx context.Context, pertemuanID uuid.UUID) ([]ListSiswaDetailPertemuanRow, error)
 	ListSiswaIDPertemuan(ctx context.Context, pertemuanID uuid.UUID) ([]uuid.UUID, error)
