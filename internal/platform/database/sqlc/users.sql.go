@@ -52,14 +52,15 @@ func (q *Queries) CountUsers(ctx context.Context, arg CountUsersParams) (int64, 
 }
 
 const createFirstOwner = `-- name: CreateFirstOwner :execrows
-INSERT INTO users (id, nama, email, password, role)
-SELECT $1::uuid, $2::varchar, $3::varchar, $4::varchar, 'owner'::role_enum
+INSERT INTO users (id, nama, nickname, email, password, role)
+SELECT $1::uuid, $2::varchar, $3::varchar, $4::varchar, $5::varchar, 'owner'::role_enum
 WHERE NOT EXISTS (SELECT 1 FROM users WHERE role = 'owner')
 `
 
 type CreateFirstOwnerParams struct {
 	ID       uuid.UUID `json:"id"`
 	Nama     string    `json:"nama"`
+	Nickname string    `json:"nickname"`
 	Email    string    `json:"email"`
 	Password string    `json:"password"`
 }
@@ -68,6 +69,7 @@ func (q *Queries) CreateFirstOwner(ctx context.Context, arg CreateFirstOwnerPara
 	result, err := q.db.Exec(ctx, createFirstOwner,
 		arg.ID,
 		arg.Nama,
+		arg.Nickname,
 		arg.Email,
 		arg.Password,
 	)
@@ -78,14 +80,15 @@ func (q *Queries) CreateFirstOwner(ctx context.Context, arg CreateFirstOwnerPara
 }
 
 const createUser = `-- name: CreateUser :one
-INSERT INTO users (id, nama, email, role, no_hp, nama_bank, no_rekening)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO users (id, nama, nickname, email, role, no_hp, nama_bank, no_rekening)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 RETURNING id, nama, email, role, foto, is_active
 `
 
 type CreateUserParams struct {
 	ID         uuid.UUID `json:"id"`
 	Nama       string    `json:"nama"`
+	Nickname   string    `json:"nickname"`
 	Email      string    `json:"email"`
 	Role       RoleEnum  `json:"role"`
 	NoHp       *string   `json:"no_hp"`
@@ -106,6 +109,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (CreateU
 	row := q.db.QueryRow(ctx, createUser,
 		arg.ID,
 		arg.Nama,
+		arg.Nickname,
 		arg.Email,
 		arg.Role,
 		arg.NoHp,
@@ -165,7 +169,7 @@ func (q *Queries) GantiPassword(ctx context.Context, arg GantiPasswordParams) (i
 }
 
 const getDetailUser = `-- name: GetDetailUser :one
-SELECT id, nama, email, role, foto, no_hp, nama_bank, no_rekening, is_active,
+SELECT id, nama, nickname, email, role, foto, no_hp, nama_bank, no_rekening, is_active,
        (password IS NOT NULL)::boolean AS punya_password,
        (google_id IS NOT NULL)::boolean AS google_terhubung,
        last_login_at, created_at, updated_at
@@ -175,6 +179,7 @@ FROM users WHERE id = $1
 type GetDetailUserRow struct {
 	ID              uuid.UUID          `json:"id"`
 	Nama            string             `json:"nama"`
+	Nickname        string             `json:"nickname"`
 	Email           string             `json:"email"`
 	Role            RoleEnum           `json:"role"`
 	Foto            *string            `json:"foto"`
@@ -195,6 +200,7 @@ func (q *Queries) GetDetailUser(ctx context.Context, id uuid.UUID) (GetDetailUse
 	err := row.Scan(
 		&i.ID,
 		&i.Nama,
+		&i.Nickname,
 		&i.Email,
 		&i.Role,
 		&i.Foto,
@@ -316,7 +322,7 @@ func (q *Queries) GetUserPayload(ctx context.Context, id uuid.UUID) (GetUserPayl
 }
 
 const getUserProfile = `-- name: GetUserProfile :one
-SELECT id, nama, email, role, foto, no_hp, nama_bank, no_rekening,
+SELECT id, nama, nickname, email, role, foto, no_hp, nama_bank, no_rekening,
        (password IS NOT NULL)::boolean AS punya_password,
        last_login_at, created_at
 FROM users WHERE id = $1
@@ -325,6 +331,7 @@ FROM users WHERE id = $1
 type GetUserProfileRow struct {
 	ID            uuid.UUID          `json:"id"`
 	Nama          string             `json:"nama"`
+	Nickname      string             `json:"nickname"`
 	Email         string             `json:"email"`
 	Role          RoleEnum           `json:"role"`
 	Foto          *string            `json:"foto"`
@@ -342,6 +349,7 @@ func (q *Queries) GetUserProfile(ctx context.Context, id uuid.UUID) (GetUserProf
 	err := row.Scan(
 		&i.ID,
 		&i.Nama,
+		&i.Nickname,
 		&i.Email,
 		&i.Role,
 		&i.Foto,
@@ -518,15 +526,18 @@ func (q *Queries) SetWebSession(ctx context.Context, arg SetWebSessionParams) er
 const ubahDataUser = `-- name: UbahDataUser :execrows
 UPDATE users SET
     nama = CASE WHEN $1::boolean THEN $2::varchar ELSE nama END,
-    no_hp = CASE WHEN $3::boolean THEN $4::varchar ELSE no_hp END,
-    nama_bank = CASE WHEN $5::boolean THEN $6::varchar ELSE nama_bank END,
-    no_rekening = CASE WHEN $7::boolean THEN $8::varchar ELSE no_rekening END
-WHERE id = $9::uuid
+    nickname = CASE WHEN $3::boolean THEN $4::varchar ELSE nickname END,
+    no_hp = CASE WHEN $5::boolean THEN $6::varchar ELSE no_hp END,
+    nama_bank = CASE WHEN $7::boolean THEN $8::varchar ELSE nama_bank END,
+    no_rekening = CASE WHEN $9::boolean THEN $10::varchar ELSE no_rekening END
+WHERE id = $11::uuid
 `
 
 type UbahDataUserParams struct {
 	SetNama       bool      `json:"set_nama"`
 	Nama          string    `json:"nama"`
+	SetNickname   bool      `json:"set_nickname"`
+	Nickname      string    `json:"nickname"`
 	SetNoHp       bool      `json:"set_no_hp"`
 	NoHp          *string   `json:"no_hp"`
 	SetNamaBank   bool      `json:"set_nama_bank"`
@@ -540,6 +551,8 @@ func (q *Queries) UbahDataUser(ctx context.Context, arg UbahDataUserParams) (int
 	result, err := q.db.Exec(ctx, ubahDataUser,
 		arg.SetNama,
 		arg.Nama,
+		arg.SetNickname,
+		arg.Nickname,
 		arg.SetNoHp,
 		arg.NoHp,
 		arg.SetNamaBank,

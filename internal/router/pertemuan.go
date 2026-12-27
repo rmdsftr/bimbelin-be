@@ -10,6 +10,7 @@ func pertemuanRoutes(mux *http.ServeMux, g guards, h *pertemuan.Handler) {
 	mux.Handle("POST /pertemuan", g.owner(h.CreatePertemuan))
 	mux.Handle("GET /pertemuan", g.owner(h.ListPertemuan))
 	mux.Handle("GET /pertemuan/{id}", g.login(h.DetailPertemuan))
+	mux.Handle("DELETE /pertemuan/{id}", g.owner(h.HapusPertemuan))
 	mux.Handle("PUT /pertemuan/{id}/materi", g.login(h.SimpanMateriPertemuan))
 	mux.Handle("POST /pertemuan/{id}/siswa", g.owner(h.TambahSiswaPertemuan))
 	mux.Handle("PATCH /pertemuan/{id}/siswa/{siswa_id}", g.owner(h.UbahSiswaPertemuan))

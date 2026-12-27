@@ -13,6 +13,7 @@ import (
 var ErrMapelTidakDitemukan = errors.New("mapel tidak ditemukan")
 var ErrMapelNonaktif = errors.New("mapel sudah nonaktif")
 var ErrTutorTidakTerdaftar = errors.New("tutor tidak terdaftar di mapel")
+var ErrTutorSudahPunyaPertemuan = errors.New("tutor sudah punya pertemuan di mapel")
 var ErrTutorTidakDitemukan = errors.New("tutor tidak ditemukan")
 
 type TutorTidakValid struct {

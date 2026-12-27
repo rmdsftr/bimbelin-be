@@ -306,6 +306,25 @@ DELETE FROM pertemuan_tutor WHERE id = $1;
 -- name: UbahStatusPertemuan :exec
 UPDATE pertemuan SET status = @status::status_pertemuan_enum WHERE id = @id::uuid;
 
+-- name: CariSiswaDinilaiPertemuan :one
+SELECT s.nama_siswa
+FROM pertemuan_siswa ps
+JOIN siswa s ON s.id = ps.siswa_id
+WHERE ps.pertemuan_id = @pertemuan_id::uuid
+  AND EXISTS (
+      SELECT 1 FROM penilaian pn
+      WHERE pn.pertemuan_siswa_id = ps.id
+        AND (pn.status = 'final' OR pn.catatan_tutor IS NOT NULL OR EXISTS (
+            SELECT 1 FROM komponen_penilaian kp
+            WHERE kp.penilaian_id = pn.id AND (kp.nilai IS NOT NULL OR kp.capaian_siswa IS NOT NULL)
+        ))
+  )
+ORDER BY LOWER(s.nama_siswa), s.id
+LIMIT 1;
+
+-- name: HapusPertemuan :exec
+DELETE FROM pertemuan WHERE id = $1;
+
 -- name: FinalkanPenilaianPertemuan :exec
 UPDATE penilaian pn SET status = 'final'
 FROM pertemuan_siswa ps

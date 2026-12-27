@@ -17,6 +17,7 @@ type pertemuanService interface {
 	GetListPertemuan(ctx context.Context, f PertemuanFilter) ([]RingkasanPertemuan, int64, error)
 	GetDetailPertemuan(ctx context.Context, a identity.Actor, id uuid.UUID) (DataDetail, error)
 	UbahStatusPertemuan(ctx context.Context, a identity.Actor, id uuid.UUID, status string) (DataDetail, error)
+	HapusPertemuan(ctx context.Context, id uuid.UUID) error
 }
 
 func (h *Handler) CreatePertemuan(w http.ResponseWriter, r *http.Request) {
@@ -136,4 +137,19 @@ func (h *Handler) UbahStatusPertemuan(w http.ResponseWriter, r *http.Request) {
 		pesan = "Pertemuan berhasil dibatalkan"
 	}
 	httpx.WriteResponse(w, http.StatusOK, pesan, susunDetailSesuaiRole(actor, detail))
+}
+
+func (h *Handler) HapusPertemuan(w http.ResponseWriter, r *http.Request) {
+	id, err := httpx.PathUUID(r, "id")
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	if err := h.svc.HapusPertemuan(r.Context(), id); err != nil {
+		httpx.WriteError(w, r, errorHapusPertemuan(err))
+		return
+	}
+
+	httpx.WriteResponse(w, http.StatusOK, "Pertemuan berhasil dihapus", nil)
 }

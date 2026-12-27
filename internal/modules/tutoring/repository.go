@@ -135,6 +135,20 @@ func (r *Repository) GetListTutorMapel(ctx context.Context, f TutorMapelFilter) 
 }
 
 func (r *Repository) HapusTutorMapel(ctx context.Context, mapelID int64, userID uuid.UUID) error {
+	sudahAdaPertemuan, err := r.q.GetTutorMapelUntukHapus(ctx, sqlc.GetTutorMapelUntukHapusParams{
+		MapelID: mapelID,
+		UserID:  userID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrTutorTidakTerdaftar
+	}
+	if err != nil {
+		return fmt.Errorf("cek pertemuan tutor mapel: %w", err)
+	}
+	if sudahAdaPertemuan {
+		return ErrTutorSudahPunyaPertemuan
+	}
+
 	rows, err := r.q.HapusTutorMapel(ctx, sqlc.HapusTutorMapelParams{
 		MapelID: mapelID,
 		UserID:  userID,

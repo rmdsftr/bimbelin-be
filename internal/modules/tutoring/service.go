@@ -89,8 +89,11 @@ func (s *Service) GetListTutorMapel(ctx context.Context, p ListTutorMapelParams)
 
 func (s *Service) HapusTutorMapel(ctx context.Context, mapelID int64, userID uuid.UUID) error {
 	err := s.repo.HapusTutorMapel(ctx, mapelID, userID)
-	if errors.Is(err, ErrTutorTidakTerdaftar) {
+	switch {
+	case errors.Is(err, ErrTutorTidakTerdaftar):
 		return httpx.NotFound("Tutor tidak terdaftar di mapel ini", err)
+	case errors.Is(err, ErrTutorSudahPunyaPertemuan):
+		return httpx.Conflict("Tutor sudah punya pertemuan di mapel ini, tidak bisa dihapus", err)
 	}
 	return err
 }

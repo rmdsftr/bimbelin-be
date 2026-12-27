@@ -1,10 +1,10 @@
 -- name: CreateSiswa :one
 WITH s AS (
-    INSERT INTO siswa (id, nisn, nama_siswa, jenjang_id, kelas, sekolah, nama_wali, no_hp_wali, email_wali, alamat, catatan)
-    VALUES (@id, sqlc.narg(nisn), @nama_siswa, @jenjang_id, @kelas, @sekolah, sqlc.narg(nama_wali), sqlc.narg(no_hp_wali), sqlc.narg(email_wali), sqlc.narg(alamat), sqlc.narg(catatan))
-    RETURNING id, nisn, nama_siswa, jenjang_id, kelas, sekolah, nama_wali, no_hp_wali, email_wali, alamat, catatan, is_active, created_at, updated_at
+    INSERT INTO siswa (id, nisn, nama_siswa, nickname, jenjang_id, kelas, sekolah, nama_wali, no_hp_wali, email_wali, alamat, catatan)
+    VALUES (@id, sqlc.narg(nisn), @nama_siswa, @nickname, @jenjang_id, @kelas, @sekolah, sqlc.narg(nama_wali), sqlc.narg(no_hp_wali), sqlc.narg(email_wali), sqlc.narg(alamat), sqlc.narg(catatan))
+    RETURNING id, nisn, nama_siswa, nickname, jenjang_id, kelas, sekolah, nama_wali, no_hp_wali, email_wali, alamat, catatan, is_active, created_at, updated_at
 )
-SELECT s.id, s.nisn, s.nama_siswa, s.jenjang_id, j.nama_jenjang, s.kelas, s.sekolah, s.nama_wali, s.no_hp_wali, s.email_wali, s.alamat, s.catatan, s.is_active, s.created_at, s.updated_at
+SELECT s.id, s.nisn, s.nama_siswa, s.nickname, s.jenjang_id, j.nama_jenjang, s.kelas, s.sekolah, s.nama_wali, s.no_hp_wali, s.email_wali, s.alamat, s.catatan, s.is_active, s.created_at, s.updated_at
 FROM s
 JOIN jenjang j ON j.id = s.jenjang_id;
 
@@ -35,7 +35,7 @@ WHERE (sqlc.narg(search)::text IS NULL OR s.nama_siswa ILIKE '%' || sqlc.narg(se
   AND (sqlc.narg(jenjang)::text IS NULL OR LOWER(j.nama_jenjang) = LOWER(sqlc.narg(jenjang)::text));
 
 -- name: GetSiswa :one
-SELECT s.id, s.nisn, s.nama_siswa, s.jenjang_id, j.nama_jenjang, s.kelas, s.sekolah, s.nama_wali, s.no_hp_wali, s.email_wali, s.alamat, s.catatan, s.is_active, s.created_at, s.updated_at
+SELECT s.id, s.nisn, s.nama_siswa, s.nickname, s.jenjang_id, j.nama_jenjang, s.kelas, s.sekolah, s.nama_wali, s.no_hp_wali, s.email_wali, s.alamat, s.catatan, s.is_active, s.created_at, s.updated_at
 FROM siswa s
 JOIN jenjang j ON j.id = s.jenjang_id
 WHERE s.id = $1;
@@ -48,6 +48,7 @@ WITH u AS (
     UPDATE siswa s SET
         nisn = CASE WHEN @set_nisn::boolean THEN sqlc.narg(nisn)::varchar ELSE s.nisn END,
         nama_siswa = CASE WHEN @set_nama_siswa::boolean THEN @nama_siswa::varchar ELSE s.nama_siswa END,
+        nickname = CASE WHEN @set_nickname::boolean THEN @nickname::varchar ELSE s.nickname END,
         jenjang_id = CASE WHEN @set_jenjang::boolean THEN @jenjang_id::bigint ELSE s.jenjang_id END,
         kelas = CASE WHEN @set_kelas::boolean THEN @kelas::smallint ELSE s.kelas END,
         sekolah = CASE WHEN @set_sekolah::boolean THEN @sekolah::varchar ELSE s.sekolah END,
@@ -57,9 +58,9 @@ WITH u AS (
         alamat = CASE WHEN @set_alamat::boolean THEN sqlc.narg(alamat)::text ELSE s.alamat END,
         catatan = CASE WHEN @set_catatan::boolean THEN sqlc.narg(catatan)::text ELSE s.catatan END
     WHERE s.id = @id::uuid
-    RETURNING s.id, s.nisn, s.nama_siswa, s.jenjang_id, s.kelas, s.sekolah, s.nama_wali, s.no_hp_wali, s.email_wali, s.alamat, s.catatan, s.is_active, s.created_at, s.updated_at
+    RETURNING s.id, s.nisn, s.nama_siswa, s.nickname, s.jenjang_id, s.kelas, s.sekolah, s.nama_wali, s.no_hp_wali, s.email_wali, s.alamat, s.catatan, s.is_active, s.created_at, s.updated_at
 )
-SELECT u.id, u.nisn, u.nama_siswa, u.jenjang_id, j.nama_jenjang, u.kelas, u.sekolah, u.nama_wali, u.no_hp_wali, u.email_wali, u.alamat, u.catatan, u.is_active, u.created_at, u.updated_at
+SELECT u.id, u.nisn, u.nama_siswa, u.nickname, u.jenjang_id, j.nama_jenjang, u.kelas, u.sekolah, u.nama_wali, u.no_hp_wali, u.email_wali, u.alamat, u.catatan, u.is_active, u.created_at, u.updated_at
 FROM u
 JOIN jenjang j ON j.id = u.jenjang_id;
 

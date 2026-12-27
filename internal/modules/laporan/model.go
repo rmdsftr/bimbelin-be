@@ -126,9 +126,10 @@ type LaporanBaru struct {
 }
 
 type BahanLaporan struct {
-	NamaSiswa string
-	NamaMapel string
-	Pertemuan []BahanPertemuan
+	NamaSiswa     string
+	NicknameSiswa string
+	NamaMapel     string
+	Pertemuan     []BahanPertemuan
 }
 
 type BahanPertemuan struct {
@@ -137,9 +138,10 @@ type BahanPertemuan struct {
 }
 
 type BahanPenilaian struct {
-	NamaTutor string
-	Catatan   *string
-	Materi    []BahanMateri
+	NamaTutor     string
+	NicknameTutor string
+	Catatan       *string
+	Materi        []BahanMateri
 }
 
 type BahanMateri struct {

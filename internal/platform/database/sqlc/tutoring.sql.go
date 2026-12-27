@@ -134,6 +134,28 @@ func (q *Queries) CountSiswaByTutor(ctx context.Context, arg CountSiswaByTutorPa
 	return count, err
 }
 
+const getTutorMapelUntukHapus = `-- name: GetTutorMapelUntukHapus :one
+SELECT EXISTS (
+    SELECT 1 FROM pertemuan_tutor pt
+    JOIN pertemuan p ON p.id = pt.pertemuan_id
+    WHERE pt.tutor_id = tm.user_id AND p.mapel_id = tm.mapel_id
+) AS sudah_ada_pertemuan
+FROM mapel_tutor tm
+WHERE tm.mapel_id = $1::bigint AND tm.user_id = $2::uuid
+`
+
+type GetTutorMapelUntukHapusParams struct {
+	MapelID int64     `json:"mapel_id"`
+	UserID  uuid.UUID `json:"user_id"`
+}
+
+func (q *Queries) GetTutorMapelUntukHapus(ctx context.Context, arg GetTutorMapelUntukHapusParams) (bool, error) {
+	row := q.db.QueryRow(ctx, getTutorMapelUntukHapus, arg.MapelID, arg.UserID)
+	var sudah_ada_pertemuan bool
+	err := row.Scan(&sudah_ada_pertemuan)
+	return sudah_ada_pertemuan, err
+}
+
 const hapusTutorMapel = `-- name: HapusTutorMapel :execrows
 DELETE FROM mapel_tutor WHERE mapel_id = $1::bigint AND user_id = $2::uuid
 `

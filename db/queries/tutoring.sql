@@ -45,6 +45,15 @@ JOIN users u ON u.id = tm.user_id
 WHERE tm.mapel_id = ANY(@mapel_ids::bigint[]) AND u.is_active
 ORDER BY tm.mapel_id, LOWER(u.nama), u.id;
 
+-- name: GetTutorMapelUntukHapus :one
+SELECT EXISTS (
+    SELECT 1 FROM pertemuan_tutor pt
+    JOIN pertemuan p ON p.id = pt.pertemuan_id
+    WHERE pt.tutor_id = tm.user_id AND p.mapel_id = tm.mapel_id
+) AS sudah_ada_pertemuan
+FROM mapel_tutor tm
+WHERE tm.mapel_id = @mapel_id::bigint AND tm.user_id = @user_id::uuid;
+
 -- name: HapusTutorMapel :execrows
 DELETE FROM mapel_tutor WHERE mapel_id = @mapel_id::bigint AND user_id = @user_id::uuid;
 

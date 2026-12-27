@@ -220,6 +220,24 @@ func (r *Repository) CariKeuangan(ctx context.Context, id uuid.UUID) (KeuanganPe
 	return KeuanganPertemuan{SiswaDitagih: row.SiswaDitagih, TutorHonorDiproses: row.TutorHonorDiproses}, nil
 }
 
+func (r *Repository) CariSiswaDinilai(ctx context.Context, id uuid.UUID) (string, error) {
+	nama, err := r.q.CariSiswaDinilaiPertemuan(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("cek penilaian pertemuan: %w", err)
+	}
+	return nama, nil
+}
+
+func (r *Repository) HapusPertemuan(ctx context.Context, id uuid.UUID) error {
+	if err := r.q.HapusPertemuan(ctx, id); err != nil {
+		return fmt.Errorf("hapus pertemuan: %w", err)
+	}
+	return nil
+}
+
 func (r *Repository) UbahStatus(ctx context.Context, id uuid.UUID, status string) error {
 	if err := r.q.UbahStatusPertemuan(ctx, sqlc.UbahStatusPertemuanParams{Status: sqlc.StatusPertemuanEnum(status), ID: id}); err != nil {
 		return fmt.Errorf("ubah status pertemuan: %w", err)

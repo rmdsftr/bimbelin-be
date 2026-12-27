@@ -37,11 +37,11 @@ func (q *Queries) CountSiswa(ctx context.Context, arg CountSiswaParams) (int64, 
 
 const createSiswa = `-- name: CreateSiswa :one
 WITH s AS (
-    INSERT INTO siswa (id, nisn, nama_siswa, jenjang_id, kelas, sekolah, nama_wali, no_hp_wali, email_wali, alamat, catatan)
-    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-    RETURNING id, nisn, nama_siswa, jenjang_id, kelas, sekolah, nama_wali, no_hp_wali, email_wali, alamat, catatan, is_active, created_at, updated_at
+    INSERT INTO siswa (id, nisn, nama_siswa, nickname, jenjang_id, kelas, sekolah, nama_wali, no_hp_wali, email_wali, alamat, catatan)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+    RETURNING id, nisn, nama_siswa, nickname, jenjang_id, kelas, sekolah, nama_wali, no_hp_wali, email_wali, alamat, catatan, is_active, created_at, updated_at
 )
-SELECT s.id, s.nisn, s.nama_siswa, s.jenjang_id, j.nama_jenjang, s.kelas, s.sekolah, s.nama_wali, s.no_hp_wali, s.email_wali, s.alamat, s.catatan, s.is_active, s.created_at, s.updated_at
+SELECT s.id, s.nisn, s.nama_siswa, s.nickname, s.jenjang_id, j.nama_jenjang, s.kelas, s.sekolah, s.nama_wali, s.no_hp_wali, s.email_wali, s.alamat, s.catatan, s.is_active, s.created_at, s.updated_at
 FROM s
 JOIN jenjang j ON j.id = s.jenjang_id
 `
@@ -50,6 +50,7 @@ type CreateSiswaParams struct {
 	ID        uuid.UUID `json:"id"`
 	Nisn      *string   `json:"nisn"`
 	NamaSiswa string    `json:"nama_siswa"`
+	Nickname  string    `json:"nickname"`
 	JenjangID int64     `json:"jenjang_id"`
 	Kelas     int16     `json:"kelas"`
 	Sekolah   string    `json:"sekolah"`
@@ -64,6 +65,7 @@ type CreateSiswaRow struct {
 	ID          uuid.UUID          `json:"id"`
 	Nisn        *string            `json:"nisn"`
 	NamaSiswa   string             `json:"nama_siswa"`
+	Nickname    string             `json:"nickname"`
 	JenjangID   int64              `json:"jenjang_id"`
 	NamaJenjang string             `json:"nama_jenjang"`
 	Kelas       int16              `json:"kelas"`
@@ -83,6 +85,7 @@ func (q *Queries) CreateSiswa(ctx context.Context, arg CreateSiswaParams) (Creat
 		arg.ID,
 		arg.Nisn,
 		arg.NamaSiswa,
+		arg.Nickname,
 		arg.JenjangID,
 		arg.Kelas,
 		arg.Sekolah,
@@ -97,6 +100,7 @@ func (q *Queries) CreateSiswa(ctx context.Context, arg CreateSiswaParams) (Creat
 		&i.ID,
 		&i.Nisn,
 		&i.NamaSiswa,
+		&i.Nickname,
 		&i.JenjangID,
 		&i.NamaJenjang,
 		&i.Kelas,
@@ -210,7 +214,7 @@ func (q *Queries) GetRentangKelasJenjang(ctx context.Context, id int64) (GetRent
 }
 
 const getSiswa = `-- name: GetSiswa :one
-SELECT s.id, s.nisn, s.nama_siswa, s.jenjang_id, j.nama_jenjang, s.kelas, s.sekolah, s.nama_wali, s.no_hp_wali, s.email_wali, s.alamat, s.catatan, s.is_active, s.created_at, s.updated_at
+SELECT s.id, s.nisn, s.nama_siswa, s.nickname, s.jenjang_id, j.nama_jenjang, s.kelas, s.sekolah, s.nama_wali, s.no_hp_wali, s.email_wali, s.alamat, s.catatan, s.is_active, s.created_at, s.updated_at
 FROM siswa s
 JOIN jenjang j ON j.id = s.jenjang_id
 WHERE s.id = $1
@@ -220,6 +224,7 @@ type GetSiswaRow struct {
 	ID          uuid.UUID          `json:"id"`
 	Nisn        *string            `json:"nisn"`
 	NamaSiswa   string             `json:"nama_siswa"`
+	Nickname    string             `json:"nickname"`
 	JenjangID   int64              `json:"jenjang_id"`
 	NamaJenjang string             `json:"nama_jenjang"`
 	Kelas       int16              `json:"kelas"`
@@ -241,6 +246,7 @@ func (q *Queries) GetSiswa(ctx context.Context, id uuid.UUID) (GetSiswaRow, erro
 		&i.ID,
 		&i.Nisn,
 		&i.NamaSiswa,
+		&i.Nickname,
 		&i.JenjangID,
 		&i.NamaJenjang,
 		&i.Kelas,
@@ -510,18 +516,19 @@ WITH u AS (
     UPDATE siswa s SET
         nisn = CASE WHEN $1::boolean THEN $2::varchar ELSE s.nisn END,
         nama_siswa = CASE WHEN $3::boolean THEN $4::varchar ELSE s.nama_siswa END,
-        jenjang_id = CASE WHEN $5::boolean THEN $6::bigint ELSE s.jenjang_id END,
-        kelas = CASE WHEN $7::boolean THEN $8::smallint ELSE s.kelas END,
-        sekolah = CASE WHEN $9::boolean THEN $10::varchar ELSE s.sekolah END,
-        nama_wali = CASE WHEN $11::boolean THEN $12::varchar ELSE s.nama_wali END,
-        no_hp_wali = CASE WHEN $13::boolean THEN $14::varchar ELSE s.no_hp_wali END,
-        email_wali = CASE WHEN $15::boolean THEN $16::varchar ELSE s.email_wali END,
-        alamat = CASE WHEN $17::boolean THEN $18::text ELSE s.alamat END,
-        catatan = CASE WHEN $19::boolean THEN $20::text ELSE s.catatan END
-    WHERE s.id = $21::uuid
-    RETURNING s.id, s.nisn, s.nama_siswa, s.jenjang_id, s.kelas, s.sekolah, s.nama_wali, s.no_hp_wali, s.email_wali, s.alamat, s.catatan, s.is_active, s.created_at, s.updated_at
+        nickname = CASE WHEN $5::boolean THEN $6::varchar ELSE s.nickname END,
+        jenjang_id = CASE WHEN $7::boolean THEN $8::bigint ELSE s.jenjang_id END,
+        kelas = CASE WHEN $9::boolean THEN $10::smallint ELSE s.kelas END,
+        sekolah = CASE WHEN $11::boolean THEN $12::varchar ELSE s.sekolah END,
+        nama_wali = CASE WHEN $13::boolean THEN $14::varchar ELSE s.nama_wali END,
+        no_hp_wali = CASE WHEN $15::boolean THEN $16::varchar ELSE s.no_hp_wali END,
+        email_wali = CASE WHEN $17::boolean THEN $18::varchar ELSE s.email_wali END,
+        alamat = CASE WHEN $19::boolean THEN $20::text ELSE s.alamat END,
+        catatan = CASE WHEN $21::boolean THEN $22::text ELSE s.catatan END
+    WHERE s.id = $23::uuid
+    RETURNING s.id, s.nisn, s.nama_siswa, s.nickname, s.jenjang_id, s.kelas, s.sekolah, s.nama_wali, s.no_hp_wali, s.email_wali, s.alamat, s.catatan, s.is_active, s.created_at, s.updated_at
 )
-SELECT u.id, u.nisn, u.nama_siswa, u.jenjang_id, j.nama_jenjang, u.kelas, u.sekolah, u.nama_wali, u.no_hp_wali, u.email_wali, u.alamat, u.catatan, u.is_active, u.created_at, u.updated_at
+SELECT u.id, u.nisn, u.nama_siswa, u.nickname, u.jenjang_id, j.nama_jenjang, u.kelas, u.sekolah, u.nama_wali, u.no_hp_wali, u.email_wali, u.alamat, u.catatan, u.is_active, u.created_at, u.updated_at
 FROM u
 JOIN jenjang j ON j.id = u.jenjang_id
 `
@@ -531,6 +538,8 @@ type UpdateSiswaParams struct {
 	Nisn         *string   `json:"nisn"`
 	SetNamaSiswa bool      `json:"set_nama_siswa"`
 	NamaSiswa    string    `json:"nama_siswa"`
+	SetNickname  bool      `json:"set_nickname"`
+	Nickname     string    `json:"nickname"`
 	SetJenjang   bool      `json:"set_jenjang"`
 	JenjangID    int64     `json:"jenjang_id"`
 	SetKelas     bool      `json:"set_kelas"`
@@ -554,6 +563,7 @@ type UpdateSiswaRow struct {
 	ID          uuid.UUID          `json:"id"`
 	Nisn        *string            `json:"nisn"`
 	NamaSiswa   string             `json:"nama_siswa"`
+	Nickname    string             `json:"nickname"`
 	JenjangID   int64              `json:"jenjang_id"`
 	NamaJenjang string             `json:"nama_jenjang"`
 	Kelas       int16              `json:"kelas"`
@@ -574,6 +584,8 @@ func (q *Queries) UpdateSiswa(ctx context.Context, arg UpdateSiswaParams) (Updat
 		arg.Nisn,
 		arg.SetNamaSiswa,
 		arg.NamaSiswa,
+		arg.SetNickname,
+		arg.Nickname,
 		arg.SetJenjang,
 		arg.JenjangID,
 		arg.SetKelas,
@@ -597,6 +609,7 @@ func (q *Queries) UpdateSiswa(ctx context.Context, arg UpdateSiswaParams) (Updat
 		&i.ID,
 		&i.Nisn,
 		&i.NamaSiswa,
+		&i.Nickname,
 		&i.JenjangID,
 		&i.NamaJenjang,
 		&i.Kelas,

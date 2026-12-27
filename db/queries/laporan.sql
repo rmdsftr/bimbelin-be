@@ -1,5 +1,5 @@
 -- name: GetSiswaUntukLaporan :one
-SELECT nama_siswa FROM siswa WHERE id = $1;
+SELECT nama_siswa, nickname FROM siswa WHERE id = $1;
 
 -- name: GetPertemuanSiswaUntukLaporan :many
 SELECT ps.id, ps.siswa_id, ps.is_hadir,

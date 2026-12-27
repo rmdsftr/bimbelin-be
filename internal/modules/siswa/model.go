@@ -45,6 +45,7 @@ func (e *SiswaMasihTerjadwal) Error() string {
 type CreateSiswaRequest struct {
 	NISN      string `json:"nisn"`
 	NamaSiswa string `json:"nama_siswa"`
+	Nickname  string `json:"nickname"`
 	JenjangID int64  `json:"jenjang_id"`
 	Kelas     int16  `json:"kelas"`
 	Sekolah   string `json:"sekolah"`
@@ -58,6 +59,7 @@ type CreateSiswaRequest struct {
 type NewSiswa struct {
 	NISN      *string
 	NamaSiswa string
+	Nickname  string
 	JenjangID int64
 	Kelas     int16
 	Sekolah   string
@@ -72,6 +74,7 @@ type Siswa struct {
 	ID          uuid.UUID `json:"id"`
 	NISN        *string   `json:"nisn"`
 	NamaSiswa   string    `json:"nama_siswa"`
+	Nickname    string    `json:"nickname"`
 	JenjangID   int64     `json:"jenjang_id"`
 	NamaJenjang string    `json:"nama_jenjang"`
 	Kelas       int16     `json:"kelas"`
@@ -168,6 +171,7 @@ type UpdateTarif struct {
 type UpdateSiswaRequest struct {
 	NISN      optional.Value[string] `json:"nisn"`
 	NamaSiswa optional.Value[string] `json:"nama_siswa"`
+	Nickname  optional.Value[string] `json:"nickname"`
 	JenjangID optional.Value[int64]  `json:"jenjang_id"`
 	Kelas     optional.Value[int16]  `json:"kelas"`
 	Sekolah   optional.Value[string] `json:"sekolah"`
@@ -184,6 +188,8 @@ type UpdateSiswa struct {
 	NISN         *string
 	SetNamaSiswa bool
 	NamaSiswa    string
+	SetNickname  bool
+	Nickname     string
 	SetJenjang   bool
 	JenjangID    int64
 	SetKelas     bool

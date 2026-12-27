@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"bimbelin/internal/helpers/nickname"
 	"bimbelin/internal/helpers/optional"
 	"bimbelin/internal/helpers/password"
 	"bimbelin/internal/helpers/photo"
@@ -144,13 +145,14 @@ func (s *Service) UbahDataUser(ctx context.Context, id uuid.UUID, body UbahDataU
 }
 
 func validasiUbahData(id uuid.UUID, body UbahDataUserRequest) (UbahDataUser, error) {
-	if !body.Nama.Set && !body.NoHp.Set && !body.NamaBank.Set && !body.NoRekening.Set {
+	if !body.Nama.Set && !body.Nickname.Set && !body.NoHp.Set && !body.NamaBank.Set && !body.NoRekening.Set {
 		return UbahDataUser{}, httpx.BadRequest("Tidak ada data yang diubah", nil)
 	}
 
 	u := UbahDataUser{
 		ID:            id,
 		SetNama:       body.Nama.Set,
+		SetNickname:   body.Nickname.Set,
 		SetNoHp:       body.NoHp.Set,
 		SetNamaBank:   body.NamaBank.Set,
 		SetNoRekening: body.NoRekening.Set,
@@ -159,6 +161,11 @@ func validasiUbahData(id uuid.UUID, body UbahDataUserRequest) (UbahDataUser, err
 
 	if u.SetNama {
 		if u.Nama, err = cekNama(teks(body.Nama)); err != nil {
+			return UbahDataUser{}, err
+		}
+	}
+	if u.SetNickname {
+		if u.Nickname, err = nickname.Validate(teks(body.Nickname)); err != nil {
 			return UbahDataUser{}, err
 		}
 	}
@@ -362,7 +369,7 @@ func (s *Service) CreateUser(ctx context.Context, body CreateUserRequest) (User,
 }
 
 func (s *Service) CreateFirstOwner(ctx context.Context, in NewOwner) (string, error) {
-	u, err := validasiAkunBaru(CreateUserRequest{Nama: in.Nama, Email: in.Email, Role: auth.RoleOwner})
+	u, err := validasiAkunBaru(CreateUserRequest{Nama: in.Nama, Nickname: in.Nama, Email: in.Email, Role: auth.RoleOwner})
 	if err != nil {
 		return "", err
 	}
@@ -382,6 +389,11 @@ func (s *Service) CreateFirstOwner(ctx context.Context, in NewOwner) (string, er
 
 func validasiAkunBaru(body CreateUserRequest) (NewUser, error) {
 	nama, err := cekNama(body.Nama)
+	if err != nil {
+		return NewUser{}, err
+	}
+
+	panggilan, err := nickname.Validate(body.Nickname)
 	if err != nil {
 		return NewUser{}, err
 	}
@@ -407,7 +419,7 @@ func validasiAkunBaru(body CreateUserRequest) (NewUser, error) {
 		return NewUser{}, err
 	}
 
-	u := NewUser{Nama: nama, Email: email, Role: role}
+	u := NewUser{Nama: nama, Nickname: panggilan, Email: email, Role: role}
 
 	if u.NoHp, err = cekNoHp(body.NoHp); err != nil {
 		return NewUser{}, err

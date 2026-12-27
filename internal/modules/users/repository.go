@@ -68,6 +68,7 @@ func (r *Repository) GetProfile(ctx context.Context, id uuid.UUID) (Profile, err
 	return Profile{
 		ID:            row.ID,
 		Nama:          row.Nama,
+		Nickname:      row.Nickname,
 		Email:         row.Email,
 		Role:          string(row.Role),
 		Foto:          foto,
@@ -122,6 +123,8 @@ func (r *Repository) UbahDataUser(ctx context.Context, u UbahDataUser) (DetailUs
 	rows, err := r.q.UbahDataUser(ctx, sqlc.UbahDataUserParams{
 		SetNama:       u.SetNama,
 		Nama:          u.Nama,
+		SetNickname:   u.SetNickname,
+		Nickname:      u.Nickname,
 		SetNoHp:       u.SetNoHp,
 		NoHp:          u.NoHp,
 		SetNamaBank:   u.SetNamaBank,
@@ -232,6 +235,7 @@ func toDetailUserDomain(row sqlc.GetDetailUserRow) DetailUser {
 	return DetailUser{
 		ID:              row.ID,
 		Nama:            row.Nama,
+		Nickname:        row.Nickname,
 		Email:           row.Email,
 		Role:            string(row.Role),
 		NoHp:            row.NoHp,
@@ -355,6 +359,7 @@ func (r *Repository) CreateUser(ctx context.Context, u NewUser) (User, error) {
 	row, err := r.q.CreateUser(ctx, sqlc.CreateUserParams{
 		ID:         uuid.New(),
 		Nama:       u.Nama,
+		Nickname:   u.Nickname,
 		Email:      u.Email,
 		Role:       sqlc.RoleEnum(u.Role),
 		NoHp:       u.NoHp,
@@ -382,6 +387,7 @@ func (r *Repository) CreateFirstOwner(ctx context.Context, u NewUser, passwordHa
 	n, err := r.q.CreateFirstOwner(ctx, sqlc.CreateFirstOwnerParams{
 		ID:       uuid.New(),
 		Nama:     u.Nama,
+		Nickname: u.Nickname,
 		Email:    u.Email,
 		Password: passwordHash,
 	})

@@ -50,6 +50,7 @@ func NewHandler(s service) *Handler {
 type meResponse struct {
 	UserID        string     `json:"user_id"`
 	Nama          string     `json:"nama"`
+	Nickname      string     `json:"nickname"`
 	Email         string     `json:"email"`
 	Role          string     `json:"role"`
 	Foto          *string    `json:"foto"`
@@ -81,6 +82,7 @@ func (h *Handler) Me(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteResponse(w, http.StatusOK, "Data pengguna", meResponse{
 		UserID:        profile.ID.String(),
 		Nama:          profile.Nama,
+		Nickname:      profile.Nickname,
 		Email:         profile.Email,
 		Role:          profile.Role,
 		Foto:          profile.Foto,
@@ -366,6 +368,7 @@ func toDetailUser(d DetailUser) detailUserResponse {
 	return detailUserResponse{
 		UserID:          d.ID.String(),
 		Nama:            d.Nama,
+		Nickname:        d.Nickname,
 		Email:           d.Email,
 		Role:            d.Role,
 		Foto:            d.Foto,

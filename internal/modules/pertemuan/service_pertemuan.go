@@ -19,6 +19,8 @@ type pertemuanRepository interface {
 	LockPertemuan(ctx context.Context, id uuid.UUID) (PertemuanTerkunci, error)
 	GetProgres(ctx context.Context, id uuid.UUID) (DataProgres, error)
 	CariKeuangan(ctx context.Context, id uuid.UUID) (KeuanganPertemuan, error)
+	CariSiswaDinilai(ctx context.Context, id uuid.UUID) (string, error)
+	HapusPertemuan(ctx context.Context, id uuid.UUID) error
 	UbahStatus(ctx context.Context, id uuid.UUID, status string) error
 	FinalkanPenilaian(ctx context.Context, id uuid.UUID) error
 	ResetAbsensi(ctx context.Context, id uuid.UUID) error
@@ -184,6 +186,51 @@ func (s *Service) UbahStatusPertemuan(ctx context.Context, a identity.Actor, id 
 
 	s.hapusFoto(ctx, fotoDihapus)
 	return detail, nil
+}
+
+func (s *Service) HapusPertemuan(ctx context.Context, id uuid.UUID) error {
+	var fotoDihapus []string
+	err := s.repo.WithTx(ctx, "hapus pertemuan", func(tx repository) error {
+		p, err := tx.LockPertemuan(ctx, id)
+		if err != nil {
+			return err
+		}
+		if err := cekBisaHapus(ctx, tx, id, p.Status); err != nil {
+			return err
+		}
+		fotoDihapus, err = tx.HapusSemuaDokumentasi(ctx, id)
+		if err != nil {
+			return err
+		}
+		return tx.HapusPertemuan(ctx, id)
+	})
+	if err != nil {
+		return err
+	}
+
+	s.hapusFoto(ctx, fotoDihapus)
+	return nil
+}
+
+func cekBisaHapus(ctx context.Context, tx repository, id uuid.UUID, status string) error {
+	if status == statusSelesai {
+		return ErrPertemuanSelesai
+	}
+	progres, err := tx.GetProgres(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := cekBisaBatal(ctx, tx, id, progres); err != nil {
+		return err
+	}
+	dinilai, err := tx.CariSiswaDinilai(ctx, id)
+	if err != nil {
+		return err
+	}
+	if dinilai != "" {
+		return &SiswaSudahDinilai{Nama: dinilai}
+	}
+	return nil
 }
 
 func cekStatusBaru(ctx context.Context, tx repository, id uuid.UUID, status string) error {

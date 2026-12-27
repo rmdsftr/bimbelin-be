@@ -46,6 +46,7 @@ type Session struct {
 type Profile struct {
 	ID            uuid.UUID
 	Nama          string
+	Nickname      string
 	Email         string
 	Role          string
 	Foto          *string
@@ -69,6 +70,7 @@ type User struct {
 type DetailUser struct {
 	ID              uuid.UUID
 	Nama            string
+	Nickname        string
 	Email           string
 	Role            string
 	Foto            *string
@@ -99,6 +101,7 @@ type UserFilter struct {
 
 type CreateUserRequest struct {
 	Nama       string `json:"nama"`
+	Nickname   string `json:"nickname"`
 	Email      string `json:"email"`
 	Role       string `json:"role"`
 	NoHp       string `json:"no_hp"`
@@ -108,6 +111,7 @@ type CreateUserRequest struct {
 
 type NewUser struct {
 	Nama       string
+	Nickname   string
 	Email      string
 	Role       string
 	NoHp       *string
@@ -140,6 +144,7 @@ type UbahRoleUserRequest struct {
 
 type UbahDataUserRequest struct {
 	Nama       optional.Value[string] `json:"nama"`
+	Nickname   optional.Value[string] `json:"nickname"`
 	NoHp       optional.Value[string] `json:"no_hp"`
 	NamaBank   optional.Value[string] `json:"nama_bank"`
 	NoRekening optional.Value[string] `json:"no_rekening"`
@@ -149,6 +154,8 @@ type UbahDataUser struct {
 	ID            uuid.UUID
 	SetNama       bool
 	Nama          string
+	SetNickname   bool
+	Nickname      string
 	SetNoHp       bool
 	NoHp          *string
 	SetNamaBank   bool
@@ -171,6 +178,7 @@ type FotoBaru struct {
 type detailUserResponse struct {
 	UserID          string     `json:"user_id"`
 	Nama            string     `json:"nama"`
+	Nickname        string     `json:"nickname"`
 	Email           string     `json:"email"`
 	Role            string     `json:"role"`
 	Foto            *string    `json:"foto"`

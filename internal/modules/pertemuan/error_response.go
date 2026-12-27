@@ -76,6 +76,25 @@ func errorUbahStatus(err error) error {
 	return errorPertemuan(err)
 }
 
+func errorHapusPertemuan(err error) error {
+	var dinilai *SiswaSudahDinilai
+	var ditagih *SiswaSudahDitagih
+	var diproses *HonorTutorSudahDiproses
+	switch {
+	case errors.Is(err, ErrPertemuanSelesai):
+		return httpx.BadRequest("Pertemuan yang sudah selesai tidak bisa dihapus", err)
+	case errors.Is(err, ErrPertemuanSudahAbsensi):
+		return httpx.BadRequest("Pertemuan yang sudah diabsen tidak bisa dihapus", err)
+	case errors.As(err, &dinilai):
+		return httpx.Conflict(fmt.Sprintf("Siswa %s sudah dinilai, pertemuan tidak bisa dihapus", dinilai.Nama), err)
+	case errors.As(err, &ditagih):
+		return httpx.Conflict(fmt.Sprintf("Siswa %s sudah masuk tagihan, pertemuan tidak bisa dihapus", ditagih.Nama), err)
+	case errors.As(err, &diproses):
+		return httpx.Conflict(fmt.Sprintf("Honor tutor %s sudah diproses, pertemuan tidak bisa dihapus", diproses.Nama), err)
+	}
+	return errorPertemuan(err)
+}
+
 func errorSimpanMateri(err error) error {
 	var tidakValid *MateriTidakValid
 	var nonaktif *MateriNonaktif

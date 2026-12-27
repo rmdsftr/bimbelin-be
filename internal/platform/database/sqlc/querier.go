@@ -19,6 +19,7 @@ type Querier interface {
 	CariBentrokTutor(ctx context.Context, arg CariBentrokTutorParams) (CariBentrokTutorRow, error)
 	CariKeuanganPertemuan(ctx context.Context, pertemuanID uuid.UUID) (CariKeuanganPertemuanRow, error)
 	CariKomponenBelumDibuat(ctx context.Context, pertemuanID uuid.UUID) (CariKomponenBelumDibuatRow, error)
+	CariSiswaDinilaiPertemuan(ctx context.Context, pertemuanID uuid.UUID) (string, error)
 	CekMapelAktif(ctx context.Context, id int64) (bool, error)
 	ClearWebSession(ctx context.Context, arg ClearWebSessionParams) error
 	CountHonor(ctx context.Context, arg CountHonorParams) (int64, error)
@@ -99,10 +100,11 @@ type Querier interface {
 	GetProgresPertemuan(ctx context.Context, id uuid.UUID) (GetProgresPertemuanRow, error)
 	GetRentangKelasJenjang(ctx context.Context, id int64) (GetRentangKelasJenjangRow, error)
 	GetSiswa(ctx context.Context, id uuid.UUID) (GetSiswaRow, error)
-	GetSiswaUntukLaporan(ctx context.Context, id uuid.UUID) (string, error)
+	GetSiswaUntukLaporan(ctx context.Context, id uuid.UUID) (GetSiswaUntukLaporanRow, error)
 	GetSiswaUntukTagihan(ctx context.Context, id uuid.UUID) (string, error)
 	GetSiswaUntukTarif(ctx context.Context, id uuid.UUID) (GetSiswaUntukTarifRow, error)
 	GetTagihan(ctx context.Context, id uuid.UUID) (GetTagihanRow, error)
+	GetTutorMapelUntukHapus(ctx context.Context, arg GetTutorMapelUntukHapusParams) (bool, error)
 	GetTutorUntukHonor(ctx context.Context, id uuid.UUID) (string, error)
 	GetUserIdentityByEmail(ctx context.Context, email string) (GetUserIdentityByEmailRow, error)
 	GetUserIdentityByGoogleID(ctx context.Context, googleID *string) (GetUserIdentityByGoogleIDRow, error)
@@ -117,6 +119,7 @@ type Querier interface {
 	HapusLaporan(ctx context.Context, id uuid.UUID) error
 	HapusMateriPertemuan(ctx context.Context, pertemuanID uuid.UUID) error
 	HapusPenilaianTutorPertemuan(ctx context.Context, arg HapusPenilaianTutorPertemuanParams) error
+	HapusPertemuan(ctx context.Context, id uuid.UUID) error
 	HapusPertemuanSiswa(ctx context.Context, id uuid.UUID) error
 	HapusPertemuanTutor(ctx context.Context, id uuid.UUID) error
 	HapusSemuaDokumentasiPertemuan(ctx context.Context, pertemuanID uuid.UUID) ([]string, error)

@@ -293,7 +293,7 @@ func (q *Queries) IsiKomponenPenilaian(ctx context.Context, arg IsiKomponenPenil
 }
 
 const listHasilPenilaianSiswa = `-- name: ListHasilPenilaianSiswa :many
-SELECT pn.id, pn.pertemuan_siswa_id, pn.tutor_id, u.nama, pn.catatan_tutor, pn.created_at, pn.updated_at
+SELECT pn.id, pn.pertemuan_siswa_id, pn.tutor_id, u.nama, u.nickname, pn.catatan_tutor, pn.created_at, pn.updated_at
 FROM penilaian pn
 JOIN users u ON u.id = pn.tutor_id
 WHERE pn.pertemuan_siswa_id = ANY($1::uuid[])
@@ -306,6 +306,7 @@ type ListHasilPenilaianSiswaRow struct {
 	PertemuanSiswaID uuid.UUID          `json:"pertemuan_siswa_id"`
 	TutorID          uuid.UUID          `json:"tutor_id"`
 	Nama             string             `json:"nama"`
+	Nickname         string             `json:"nickname"`
 	CatatanTutor     *string            `json:"catatan_tutor"`
 	CreatedAt        pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
@@ -325,6 +326,7 @@ func (q *Queries) ListHasilPenilaianSiswa(ctx context.Context, pertemuanSiswaIds
 			&i.PertemuanSiswaID,
 			&i.TutorID,
 			&i.Nama,
+			&i.Nickname,
 			&i.CatatanTutor,
 			&i.CreatedAt,
 			&i.UpdatedAt,

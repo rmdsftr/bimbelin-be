@@ -242,14 +242,19 @@ func (q *Queries) GetPertemuanSiswaUntukLaporan(ctx context.Context, ids []uuid.
 }
 
 const getSiswaUntukLaporan = `-- name: GetSiswaUntukLaporan :one
-SELECT nama_siswa FROM siswa WHERE id = $1
+SELECT nama_siswa, nickname FROM siswa WHERE id = $1
 `
 
-func (q *Queries) GetSiswaUntukLaporan(ctx context.Context, id uuid.UUID) (string, error) {
+type GetSiswaUntukLaporanRow struct {
+	NamaSiswa string `json:"nama_siswa"`
+	Nickname  string `json:"nickname"`
+}
+
+func (q *Queries) GetSiswaUntukLaporan(ctx context.Context, id uuid.UUID) (GetSiswaUntukLaporanRow, error) {
 	row := q.db.QueryRow(ctx, getSiswaUntukLaporan, id)
-	var nama_siswa string
-	err := row.Scan(&nama_siswa)
-	return nama_siswa, err
+	var i GetSiswaUntukLaporanRow
+	err := row.Scan(&i.NamaSiswa, &i.Nickname)
+	return i, err
 }
 
 const hapusLaporan = `-- name: HapusLaporan :exec

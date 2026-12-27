@@ -31,7 +31,7 @@ type varianNama struct {
 
 func buatSamaran(b BahanLaporan) (BahanLaporan, *samaran) {
 	s := &samaran{}
-	s.daftar(b.NamaSiswa, penandaSiswa)
+	s.daftar(b.NamaSiswa, b.NicknameSiswa, penandaSiswa)
 
 	tutor := make(map[string]string)
 	for _, p := range b.Pertemuan {
@@ -42,7 +42,7 @@ func buatSamaran(b BahanLaporan) (BahanLaporan, *samaran) {
 			}
 			ph := fmt.Sprintf("[TUTOR_%d]", len(tutor)+1)
 			tutor[kunci] = ph
-			s.daftar(pn.NamaTutor, ph)
+			s.daftar(pn.NamaTutor, pn.NicknameTutor, ph)
 		}
 	}
 	sort.SliceStable(s.varian, func(i, j int) bool { return len(s.varian[i].kata) > len(s.varian[j].kata) })
@@ -82,9 +82,14 @@ func kunciNama(nama string) string {
 	return strings.ToLower(strings.Join(strings.Fields(nama), " "))
 }
 
-func (s *samaran) daftar(nama, ph string) {
+func (s *samaran) daftar(nama, nickname, ph string) {
+	panggilan := strings.Join(strings.Fields(nickname), " ")
+	s.penanda = append(s.penanda, penanda{teks: ph, asli: panggilan})
+	if utf8.RuneCountInString(panggilan) >= minHurufNama {
+		s.tambahVarian(panggilan, ph)
+	}
+
 	kata := strings.Fields(nama)
-	s.penanda = append(s.penanda, penanda{teks: ph, asli: strings.Join(kata, " ")})
 	if len(kata) == 0 {
 		return
 	}

@@ -2,13 +2,13 @@
 SELECT id AS user_id, web_session_id, role, is_active FROM users WHERE id=$1;
 
 -- name: GetUserProfile :one
-SELECT id, nama, email, role, foto, no_hp, nama_bank, no_rekening,
+SELECT id, nama, nickname, email, role, foto, no_hp, nama_bank, no_rekening,
        (password IS NOT NULL)::boolean AS punya_password,
        last_login_at, created_at
 FROM users WHERE id = $1;
 
 -- name: GetDetailUser :one
-SELECT id, nama, email, role, foto, no_hp, nama_bank, no_rekening, is_active,
+SELECT id, nama, nickname, email, role, foto, no_hp, nama_bank, no_rekening, is_active,
        (password IS NOT NULL)::boolean AS punya_password,
        (google_id IS NOT NULL)::boolean AS google_terhubung,
        last_login_at, created_at, updated_at
@@ -65,13 +65,13 @@ AND (sqlc.narg(role)::role_enum IS NULL OR role = sqlc.narg(role)::role_enum)
 AND (sqlc.narg(is_active)::boolean IS NULL OR is_active = sqlc.narg(is_active)::boolean);
 
 -- name: CreateUser :one
-INSERT INTO users (id, nama, email, role, no_hp, nama_bank, no_rekening)
-VALUES (@id, @nama, @email, @role, sqlc.narg(no_hp), sqlc.narg(nama_bank), sqlc.narg(no_rekening))
+INSERT INTO users (id, nama, nickname, email, role, no_hp, nama_bank, no_rekening)
+VALUES (@id, @nama, @nickname, @email, @role, sqlc.narg(no_hp), sqlc.narg(nama_bank), sqlc.narg(no_rekening))
 RETURNING id, nama, email, role, foto, is_active;
 
 -- name: CreateFirstOwner :execrows
-INSERT INTO users (id, nama, email, password, role)
-SELECT @id::uuid, @nama::varchar, @email::varchar, @password::varchar, 'owner'::role_enum
+INSERT INTO users (id, nama, nickname, email, password, role)
+SELECT @id::uuid, @nama::varchar, @nickname::varchar, @email::varchar, @password::varchar, 'owner'::role_enum
 WHERE NOT EXISTS (SELECT 1 FROM users WHERE role = 'owner');
 
 -- name: LockStatusUser :one
@@ -99,6 +99,7 @@ WHERE id = @id::uuid AND role <> @role::role_enum;
 -- name: UbahDataUser :execrows
 UPDATE users SET
     nama = CASE WHEN @set_nama::boolean THEN @nama::varchar ELSE nama END,
+    nickname = CASE WHEN @set_nickname::boolean THEN @nickname::varchar ELSE nickname END,
     no_hp = CASE WHEN @set_no_hp::boolean THEN sqlc.narg(no_hp)::varchar ELSE no_hp END,
     nama_bank = CASE WHEN @set_nama_bank::boolean THEN sqlc.narg(nama_bank)::varchar ELSE nama_bank END,
     no_rekening = CASE WHEN @set_no_rekening::boolean THEN sqlc.narg(no_rekening)::varchar ELSE no_rekening END

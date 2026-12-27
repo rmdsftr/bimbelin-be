@@ -325,6 +325,7 @@ type Siswa struct {
 	IsActive  bool               `json:"is_active"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+	Nickname  string             `json:"nickname"`
 }
 
 type Tagihan struct {
@@ -374,6 +375,7 @@ type User struct {
 	LastLoginAt  pgtype.Timestamptz `json:"last_login_at"`
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+	Nickname     string             `json:"nickname"`
 }
 
 type VHonorStatus struct {

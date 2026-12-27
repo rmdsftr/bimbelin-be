@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 
+	"bimbelin/internal/helpers/nickname"
 	"bimbelin/internal/helpers/optional"
 	"bimbelin/internal/platform/httpx"
 )
@@ -340,6 +341,11 @@ func validasiSiswaBaru(body CreateSiswaRequest) (NewSiswa, error) {
 		return NewSiswa{}, err
 	}
 
+	panggilan, err := nickname.Validate(body.Nickname)
+	if err != nil {
+		return NewSiswa{}, err
+	}
+
 	if body.JenjangID < 1 {
 		return NewSiswa{}, httpx.BadRequest("Jenjang wajib dipilih", nil)
 	}
@@ -376,6 +382,7 @@ func validasiSiswaBaru(body CreateSiswaRequest) (NewSiswa, error) {
 	return NewSiswa{
 		NISN:      nisn,
 		NamaSiswa: nama,
+		Nickname:  panggilan,
 		JenjangID: body.JenjangID,
 		Kelas:     body.Kelas,
 		Sekolah:   sekolah,
@@ -388,7 +395,7 @@ func validasiSiswaBaru(body CreateSiswaRequest) (NewSiswa, error) {
 }
 
 func validasiUbahSiswa(id uuid.UUID, body UpdateSiswaRequest) (UpdateSiswa, error) {
-	if !body.NISN.Set && !body.NamaSiswa.Set && !body.JenjangID.Set && !body.Kelas.Set && !body.Sekolah.Set &&
+	if !body.NISN.Set && !body.NamaSiswa.Set && !body.Nickname.Set && !body.JenjangID.Set && !body.Kelas.Set && !body.Sekolah.Set &&
 		!body.NamaWali.Set && !body.NoHpWali.Set && !body.EmailWali.Set && !body.Alamat.Set && !body.Catatan.Set {
 		return UpdateSiswa{}, httpx.BadRequest("Tidak ada data yang diubah", nil)
 	}
@@ -399,6 +406,13 @@ func validasiUbahSiswa(id uuid.UUID, body UpdateSiswaRequest) (UpdateSiswa, erro
 	if body.NamaSiswa.Set {
 		u.SetNamaSiswa = true
 		if u.NamaSiswa, err = cekNamaSiswa(teks(body.NamaSiswa)); err != nil {
+			return UpdateSiswa{}, err
+		}
+	}
+
+	if body.Nickname.Set {
+		u.SetNickname = true
+		if u.Nickname, err = nickname.Validate(teks(body.Nickname)); err != nil {
 			return UpdateSiswa{}, err
 		}
 	}

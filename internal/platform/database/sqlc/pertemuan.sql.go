@@ -125,6 +125,30 @@ func (q *Queries) CariKeuanganPertemuan(ctx context.Context, pertemuanID uuid.UU
 	return i, err
 }
 
+const cariSiswaDinilaiPertemuan = `-- name: CariSiswaDinilaiPertemuan :one
+SELECT s.nama_siswa
+FROM pertemuan_siswa ps
+JOIN siswa s ON s.id = ps.siswa_id
+WHERE ps.pertemuan_id = $1::uuid
+  AND EXISTS (
+      SELECT 1 FROM penilaian pn
+      WHERE pn.pertemuan_siswa_id = ps.id
+        AND (pn.status = 'final' OR pn.catatan_tutor IS NOT NULL OR EXISTS (
+            SELECT 1 FROM komponen_penilaian kp
+            WHERE kp.penilaian_id = pn.id AND (kp.nilai IS NOT NULL OR kp.capaian_siswa IS NOT NULL)
+        ))
+  )
+ORDER BY LOWER(s.nama_siswa), s.id
+LIMIT 1
+`
+
+func (q *Queries) CariSiswaDinilaiPertemuan(ctx context.Context, pertemuanID uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, cariSiswaDinilaiPertemuan, pertemuanID)
+	var nama_siswa string
+	err := row.Scan(&nama_siswa)
+	return nama_siswa, err
+}
+
 const countPertemuan = `-- name: CountPertemuan :one
 SELECT COUNT(*)
 FROM pertemuan p
@@ -632,6 +656,15 @@ type HapusPenilaianTutorPertemuanParams struct {
 
 func (q *Queries) HapusPenilaianTutorPertemuan(ctx context.Context, arg HapusPenilaianTutorPertemuanParams) error {
 	_, err := q.db.Exec(ctx, hapusPenilaianTutorPertemuan, arg.PertemuanID, arg.TutorID)
+	return err
+}
+
+const hapusPertemuan = `-- name: HapusPertemuan :exec
+DELETE FROM pertemuan WHERE id = $1
+`
+
+func (q *Queries) HapusPertemuan(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, hapusPertemuan, id)
 	return err
 }
 

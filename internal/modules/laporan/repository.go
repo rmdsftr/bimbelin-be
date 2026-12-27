@@ -28,14 +28,15 @@ func NewRepository(db *pgxpool.Pool, q *sqlc.Queries) *Repository {
 }
 
 type pilihanLaporan struct {
-	namaSiswa string
-	mapelID   int64
-	namaMapel string
-	rows      []sqlc.GetPertemuanSiswaUntukLaporanRow
+	namaSiswa     string
+	nicknameSiswa string
+	mapelID       int64
+	namaMapel     string
+	rows          []sqlc.GetPertemuanSiswaUntukLaporanRow
 }
 
 func periksaPilihan(ctx context.Context, q *sqlc.Queries, n LaporanBaru) (pilihanLaporan, error) {
-	namaSiswa, err := q.GetSiswaUntukLaporan(ctx, n.SiswaID)
+	siswa, err := q.GetSiswaUntukLaporan(ctx, n.SiswaID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return pilihanLaporan{}, ErrSiswaTidakDitemukan
 	}
@@ -48,11 +49,17 @@ func periksaPilihan(ctx context.Context, q *sqlc.Queries, n LaporanBaru) (piliha
 		return pilihanLaporan{}, fmt.Errorf("ambil pertemuan siswa laporan: %w", err)
 	}
 
-	mapelID, namaMapel, err := cekItemLaporan(n, namaSiswa, rows)
+	mapelID, namaMapel, err := cekItemLaporan(n, siswa.NamaSiswa, rows)
 	if err != nil {
 		return pilihanLaporan{}, err
 	}
-	return pilihanLaporan{namaSiswa: namaSiswa, mapelID: mapelID, namaMapel: namaMapel, rows: rows}, nil
+	return pilihanLaporan{
+		namaSiswa:     siswa.NamaSiswa,
+		nicknameSiswa: siswa.Nickname,
+		mapelID:       mapelID,
+		namaMapel:     namaMapel,
+		rows:          rows,
+	}, nil
 }
 
 func (r *Repository) SiapkanLaporan(ctx context.Context, n LaporanBaru) (BahanLaporan, error) {
@@ -84,9 +91,10 @@ func (r *Repository) SiapkanLaporan(ctx context.Context, n LaporanBaru) (BahanLa
 	}
 
 	return BahanLaporan{
-		NamaSiswa: pilihan.namaSiswa,
-		NamaMapel: pilihan.namaMapel,
-		Pertemuan: susunBahan(pilihan.rows, penilaian, komponen),
+		NamaSiswa:     pilihan.namaSiswa,
+		NicknameSiswa: pilihan.nicknameSiswa,
+		NamaMapel:     pilihan.namaMapel,
+		Pertemuan:     susunBahan(pilihan.rows, penilaian, komponen),
 	}, nil
 }
 
@@ -148,9 +156,10 @@ func susunBahan(pertemuanRows []sqlc.GetPertemuanSiswaUntukLaporanRow, penilaian
 	penilaian := make(map[uuid.UUID][]BahanPenilaian, len(pertemuanRows))
 	for _, p := range penilaianRows {
 		penilaian[p.PertemuanSiswaID] = append(penilaian[p.PertemuanSiswaID], BahanPenilaian{
-			NamaTutor: p.Nama,
-			Catatan:   p.CatatanTutor,
-			Materi:    materi[p.ID],
+			NamaTutor:     p.Nama,
+			NicknameTutor: p.Nickname,
+			Catatan:       p.CatatanTutor,
+			Materi:        materi[p.ID],
 		})
 	}
 

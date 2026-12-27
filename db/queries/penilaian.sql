@@ -220,7 +220,7 @@ WHERE ps.siswa_id = @siswa_id::uuid
   AND (sqlc.narg(tanggal_sampai)::date IS NULL OR p.tanggal <= sqlc.narg(tanggal_sampai)::date);
 
 -- name: ListHasilPenilaianSiswa :many
-SELECT pn.id, pn.pertemuan_siswa_id, pn.tutor_id, u.nama, pn.catatan_tutor, pn.created_at, pn.updated_at
+SELECT pn.id, pn.pertemuan_siswa_id, pn.tutor_id, u.nama, u.nickname, pn.catatan_tutor, pn.created_at, pn.updated_at
 FROM penilaian pn
 JOIN users u ON u.id = pn.tutor_id
 WHERE pn.pertemuan_siswa_id = ANY(@pertemuan_siswa_ids::uuid[])
