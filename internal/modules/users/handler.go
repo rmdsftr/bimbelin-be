@@ -47,21 +47,6 @@ func NewHandler(s service) *Handler {
 	}
 }
 
-type meResponse struct {
-	UserID        string     `json:"user_id"`
-	Nama          string     `json:"nama"`
-	Nickname      string     `json:"nickname"`
-	Email         string     `json:"email"`
-	Role          string     `json:"role"`
-	Foto          *string    `json:"foto"`
-	NoHp          *string    `json:"no_hp"`
-	NamaBank      *string    `json:"nama_bank"`
-	NoRekening    *string    `json:"no_rekening"`
-	PunyaPassword bool       `json:"punya_password"`
-	LastLoginAt   *time.Time `json:"last_login_at"`
-	CreatedAt     time.Time  `json:"created_at"`
-}
-
 func (h *Handler) Me(w http.ResponseWriter, r *http.Request) {
 	actor, err := auth.CurrentUser(r)
 	if err != nil {

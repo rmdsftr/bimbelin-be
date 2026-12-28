@@ -1,17 +1,9 @@
 package akun
 
 import (
-	"errors"
-
 	"github.com/google/uuid"
 
 	"bimbelin/internal/platform/middleware/auth"
-)
-
-var (
-	ErrAkunNotFound       = errors.New("akun tidak ditemukan")
-	ErrGoogleSudahTertaut = errors.New("akun sudah terhubung dengan akun google lain")
-	ErrPasswordBerubah    = errors.New("password atau sesi sudah berubah")
 )
 
 type LoginEmail struct {
