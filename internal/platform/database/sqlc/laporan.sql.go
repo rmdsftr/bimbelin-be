@@ -434,6 +434,41 @@ func (q *Queries) ListPertemuanLaporan(ctx context.Context, laporanIds []uuid.UU
 	return items, nil
 }
 
+const listRataNilaiPertemuanSiswa = `-- name: ListRataNilaiPertemuanSiswa :many
+SELECT pn.pertemuan_siswa_id, ROUND(AVG(kp.nilai))::int AS rata_nilai
+FROM penilaian pn
+JOIN komponen_penilaian kp ON kp.penilaian_id = pn.id
+WHERE pn.pertemuan_siswa_id = ANY($1::uuid[])
+  AND pn.status = 'final'
+  AND kp.nilai IS NOT NULL
+GROUP BY pn.pertemuan_siswa_id
+`
+
+type ListRataNilaiPertemuanSiswaRow struct {
+	PertemuanSiswaID uuid.UUID `json:"pertemuan_siswa_id"`
+	RataNilai        int32     `json:"rata_nilai"`
+}
+
+func (q *Queries) ListRataNilaiPertemuanSiswa(ctx context.Context, pertemuanSiswaIds []uuid.UUID) ([]ListRataNilaiPertemuanSiswaRow, error) {
+	rows, err := q.db.Query(ctx, listRataNilaiPertemuanSiswa, pertemuanSiswaIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRataNilaiPertemuanSiswaRow{}
+	for rows.Next() {
+		var i ListRataNilaiPertemuanSiswaRow
+		if err := rows.Scan(&i.PertemuanSiswaID, &i.RataNilai); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockLaporanUntukUbah = `-- name: LockLaporanUntukUbah :one
 SELECT l.status, l.periode_mulai, l.periode_selesai, m.nama_mapel
 FROM laporan_siswa l

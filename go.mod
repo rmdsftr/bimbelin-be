@@ -13,6 +13,7 @@ require (
 	github.com/joho/godotenv v1.5.1
 	github.com/pressly/goose/v3 v3.30.2
 	github.com/redis/go-redis/v9 v9.24.1
+	github.com/resend/resend-go/v4 v4.20.1
 	github.com/shopspring/decimal v1.6.0
 	github.com/signintech/gopdf v0.36.1
 	golang.org/x/crypto v0.61.0

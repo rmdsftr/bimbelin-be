@@ -71,7 +71,7 @@ func (q *Queries) CountMateri(ctx context.Context, arg CountMateriParams) (int64
 	return count, err
 }
 
-const createMateri = `-- name: CreateMateri :exec
+const createMateri = `-- name: CreateMateri :one
 INSERT INTO materi (mapel_id, jenjang_id, topik, deskripsi, urutan)
 VALUES (
     $1::bigint,
@@ -80,6 +80,7 @@ VALUES (
     $4,
     (SELECT COALESCE(MAX(m.urutan), 0) + 1 FROM materi m WHERE m.mapel_id = $1::bigint AND m.jenjang_id = $2::bigint)
 )
+RETURNING id
 `
 
 type CreateMateriParams struct {
@@ -89,14 +90,16 @@ type CreateMateriParams struct {
 	Deskripsi *string `json:"deskripsi"`
 }
 
-func (q *Queries) CreateMateri(ctx context.Context, arg CreateMateriParams) error {
-	_, err := q.db.Exec(ctx, createMateri,
+func (q *Queries) CreateMateri(ctx context.Context, arg CreateMateriParams) (int64, error) {
+	row := q.db.QueryRow(ctx, createMateri,
 		arg.MapelID,
 		arg.JenjangID,
 		arg.Topik,
 		arg.Deskripsi,
 	)
-	return err
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
 const deleteMateri = `-- name: DeleteMateri :exec

@@ -31,6 +31,8 @@ type GantiPassword struct {
 type Identity struct {
 	ID           uuid.UUID
 	Nama         string
+	Nickname     string
+	Email        string
 	PasswordHash *string
 	GoogleID     *string
 	Role         string

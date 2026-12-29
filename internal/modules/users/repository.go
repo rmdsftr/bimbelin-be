@@ -16,7 +16,10 @@ import (
 	"bimbelin/internal/platform/database/sqlc"
 )
 
-const ttlURLFoto = time.Hour
+const (
+	ttlURLFoto     = time.Hour
+	batasHapusFoto = 5 * time.Second
+)
 
 type Repository struct {
 	db   *pgxpool.Pool
@@ -113,7 +116,9 @@ func (r *Repository) urlFoto(ctx context.Context, key *string) (*string, error) 
 }
 
 func (r *Repository) hapusFoto(ctx context.Context, key string) {
-	ctx = context.WithoutCancel(ctx)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), batasHapusFoto)
+	defer cancel()
+
 	if err := r.foto.Hapus(ctx, key); err != nil {
 		slog.ErrorContext(ctx, "hapus foto profil gagal", slog.String("key", key), slog.Any("error", err))
 	}

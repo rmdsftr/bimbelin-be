@@ -68,6 +68,7 @@ type SiswaPenilaian struct {
 	SiswaID          uuid.UUID        `json:"siswa_id"`
 	NamaSiswa        string           `json:"nama_siswa"`
 	Kehadiran        bool             `json:"kehadiran"`
+	DurasiTambahan   int16            `json:"durasi_tambahan"`
 	Penilaian        []PenilaianSiswa `json:"penilaian"`
 }
 

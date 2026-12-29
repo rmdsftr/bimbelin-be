@@ -36,6 +36,8 @@ func (r *Repository) GetUserbyEmail(ctx context.Context, email string) (Identity
 	return Identity{
 		ID:           user.ID,
 		Nama:         user.Nama,
+		Nickname:     user.Nickname,
+		Email:        user.Email,
 		PasswordHash: user.PasswordHash,
 		GoogleID:     user.GoogleID,
 		Role:         string(user.Role),
@@ -55,6 +57,8 @@ func (r *Repository) GetUserbyGoogleID(ctx context.Context, googleID string) (Id
 	return Identity{
 		ID:           user.ID,
 		Nama:         user.Nama,
+		Nickname:     user.Nickname,
+		Email:        user.Email,
 		PasswordHash: user.PasswordHash,
 		GoogleID:     user.GoogleID,
 		Role:         string(user.Role),
@@ -74,6 +78,8 @@ func (r *Repository) GetUserbyID(ctx context.Context, id uuid.UUID) (Identity, e
 	return Identity{
 		ID:           user.ID,
 		Nama:         user.Nama,
+		Nickname:     user.Nickname,
+		Email:        user.Email,
 		PasswordHash: user.PasswordHash,
 		GoogleID:     user.GoogleID,
 		Role:         string(user.Role),

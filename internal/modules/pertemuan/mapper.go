@@ -4,7 +4,6 @@ import (
 	"fmt"
 
 	"github.com/google/uuid"
-	"github.com/shopspring/decimal"
 
 	"bimbelin/internal/platform/identity"
 )
@@ -25,7 +24,7 @@ func susunPertemuan(p PertemuanDibuat) Pertemuan {
 		Catatan:        p.Catatan,
 		TotalPertemuan: p.TotalPertemuan,
 		BagiHasilTutor: p.BagiHasilTutor,
-		BagiHasilOwner: bagiHasilOwner(p.BagiHasilOwner, p.TotalPertemuan, p.BagiHasilTutor),
+		BagiHasilOwner: p.BagiHasilOwner,
 		Siswa:          make([]PertemuanSiswa, 0, len(p.Siswa)),
 		Tutor:          make([]PertemuanTutor, 0, len(p.Tutor)),
 		CreatedAt:      p.CreatedAt,
@@ -35,6 +34,35 @@ func susunPertemuan(p PertemuanDibuat) Pertemuan {
 	}
 	for _, t := range p.Tutor {
 		hasil.Tutor = append(hasil.Tutor, PertemuanTutor{ID: t.ID, TutorID: t.TutorID, NamaTutor: t.Nama, Honor: t.Honor})
+	}
+	return hasil
+}
+
+func susunPertemuanSesuaiRole(a identity.Actor, p PertemuanDibuat) any {
+	hasil := susunPertemuan(p)
+	if a.IsOwner {
+		return hasil
+	}
+	return pertemuanUntukTutor(hasil)
+}
+
+func pertemuanUntukTutor(p Pertemuan) PertemuanUntukTutor {
+	hasil := PertemuanUntukTutor{
+		ID:          p.ID,
+		MapelID:     p.MapelID,
+		NamaMapel:   p.NamaMapel,
+		Tanggal:     p.Tanggal,
+		JamMulai:    p.JamMulai,
+		JamSelesai:  p.JamSelesai,
+		DurasiMenit: p.DurasiMenit,
+		Status:      p.Status,
+		Lokasi:      p.Lokasi,
+		Catatan:     p.Catatan,
+		Siswa:       make([]PertemuanSiswaUntukTutor, 0, len(p.Siswa)),
+		CreatedAt:   p.CreatedAt,
+	}
+	for _, s := range p.Siswa {
+		hasil.Siswa = append(hasil.Siswa, PertemuanSiswaUntukTutor{ID: s.ID, SiswaID: s.SiswaID, NamaSiswa: s.NamaSiswa})
 	}
 	return hasil
 }
@@ -83,7 +111,7 @@ func susunDetail(d DataDetail) DetailPertemuan {
 			Catatan:        p.Catatan,
 			TotalPertemuan: p.TotalPertemuan,
 			BagiHasilTutor: p.BagiHasilTutor,
-			BagiHasilOwner: bagiHasilOwner(p.BagiHasilOwner, p.TotalPertemuan, p.BagiHasilTutor),
+			BagiHasilOwner: p.BagiHasilOwner,
 			DiperbaruiPada: p.UpdatedAt,
 		},
 		Progres:     susunProgres(d.Progres),
@@ -101,7 +129,9 @@ func susunDetail(d DataDetail) DetailPertemuan {
 			PertemuanSiswaID: s.ID,
 			SiswaID:          s.SiswaID,
 			NamaSiswa:        s.Nama,
+			JenjangID:        s.JenjangID,
 			Kehadiran:        s.Hadir,
+			DurasiTambahan:   s.DurasiTambahan,
 			Tarif:            s.Tarif,
 			BiayaTambahan:    s.BiayaTambahan,
 			Catatan:          s.Catatan,
@@ -109,17 +139,13 @@ func susunDetail(d DataDetail) DetailPertemuan {
 	}
 
 	for _, t := range d.Tutor {
-		total := t.Honor.Add(t.HonorTambahan)
-		if t.TotalHonor != nil {
-			total = *t.TotalHonor
-		}
 		detail.Tutor = append(detail.Tutor, DetailTutor{
 			PertemuanTutorID: t.ID,
 			TutorID:          t.TutorID,
 			NamaTutor:        t.Nama,
 			Honor:            t.Honor,
 			HonorTambahan:    t.HonorTambahan,
-			TotalHonor:       total,
+			TotalHonor:       t.TotalHonor,
 		})
 	}
 	return detail
@@ -162,7 +188,9 @@ func untukTutor(d DetailPertemuan, tutorID uuid.UUID) DetailPertemuanUntukTutor 
 			PertemuanSiswaID: sw.PertemuanSiswaID,
 			SiswaID:          sw.SiswaID,
 			NamaSiswa:        sw.NamaSiswa,
+			JenjangID:        sw.JenjangID,
 			Kehadiran:        sw.Kehadiran,
+			DurasiTambahan:   sw.DurasiTambahan,
 			Catatan:          sw.Catatan,
 		})
 	}
@@ -174,10 +202,10 @@ func untukTutor(d DetailPertemuan, tutorID uuid.UUID) DetailPertemuanUntukTutor 
 			NamaTutor:        t.NamaTutor,
 		}
 		if t.TutorID == tutorID {
-			honor, tambahan, total := t.Honor, t.HonorTambahan, t.TotalHonor
-			baris.Honor = &honor
+			tambahan := t.HonorTambahan
+			baris.Honor = t.Honor
 			baris.HonorTambahan = &tambahan
-			baris.TotalHonor = &total
+			baris.TotalHonor = t.TotalHonor
 		}
 		hasil.Tutor = append(hasil.Tutor, baris)
 	}
@@ -221,13 +249,6 @@ func susunDokumentasi(data []DataDokumentasi) []DetailDokumentasi {
 		})
 	}
 	return list
-}
-
-func bagiHasilOwner(dariDB *decimal.Decimal, total, tutor decimal.Decimal) decimal.Decimal {
-	if dariDB != nil {
-		return *dariDB
-	}
-	return total.Sub(tutor)
 }
 
 func formatJam(menit int) string {

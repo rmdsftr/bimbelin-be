@@ -329,7 +329,7 @@ func (r *Repository) CreateMateri(ctx context.Context, a auth.Actor, m CreateMat
 		return ErrMapelNonaktif
 	}
 
-	err = q.CreateMateri(ctx, sqlc.CreateMateriParams{
+	_, err = q.CreateMateri(ctx, sqlc.CreateMateriParams{
 		MapelID:   m.MapelID,
 		JenjangID: m.JenjangID,
 		Topik:     m.Topik,

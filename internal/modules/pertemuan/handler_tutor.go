@@ -7,16 +7,24 @@ import (
 	"github.com/google/uuid"
 
 	"bimbelin/internal/platform/httpx"
+	"bimbelin/internal/platform/identity"
+	"bimbelin/internal/platform/middleware/auth"
 )
 
 type tutorService interface {
-	TambahTutorPertemuan(ctx context.Context, id uuid.UUID, baru []NewTutor) (DataDetail, error)
+	TambahTutorPertemuan(ctx context.Context, a identity.Actor, id uuid.UUID, baru []NewTutor) (DataDetail, error)
 	UbahTutorPertemuan(ctx context.Context, u UbahTutor) (DataDetail, error)
-	HapusTutorPertemuan(ctx context.Context, id, tutorID uuid.UUID) (DataDetail, error)
+	HapusTutorPertemuan(ctx context.Context, a identity.Actor, id, tutorID uuid.UUID) (DataDetail, error)
 }
 
 func (h *Handler) TambahTutorPertemuan(w http.ResponseWriter, r *http.Request) {
 	id, err := httpx.PathUUID(r, "id")
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	actor, err := auth.CurrentUser(r)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -34,7 +42,7 @@ func (h *Handler) TambahTutorPertemuan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	detail, err := h.svc.TambahTutorPertemuan(r.Context(), id, tutor)
+	detail, err := h.svc.TambahTutorPertemuan(r.Context(), actor, id, tutor)
 	if err != nil {
 		httpx.WriteError(w, r, errorTambahTutor(err))
 		return
@@ -90,7 +98,13 @@ func (h *Handler) HapusTutorPertemuan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	detail, err := h.svc.HapusTutorPertemuan(r.Context(), id, tutorID)
+	actor, err := auth.CurrentUser(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	detail, err := h.svc.HapusTutorPertemuan(r.Context(), actor, id, tutorID)
 	if err != nil {
 		httpx.WriteError(w, r, errorHapusTutor(err))
 		return

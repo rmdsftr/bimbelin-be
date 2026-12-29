@@ -19,6 +19,7 @@ import (
 	"bimbelin/internal/helpers/photo"
 	"bimbelin/internal/platform/httpx"
 	"bimbelin/internal/platform/middleware/auth"
+	"bimbelin/internal/sources/mailer"
 )
 
 const maksUkuranFoto = 10 << 20
@@ -40,18 +41,24 @@ type repository interface {
 	GetRingkasan(ctx context.Context) (RingkasanUsers, error)
 }
 
+type pengirimEmail interface {
+	Kirim(s mailer.Surat)
+}
+
 var (
 	polaNoHp       = regexp.MustCompile(`^\+?[0-9]+$`)
 	polaNoRekening = regexp.MustCompile(`^[0-9]+$`)
 )
 
 type Service struct {
-	repo repository
+	repo  repository
+	email pengirimEmail
 }
 
-func NewService(r repository) *Service {
+func NewService(r repository, email pengirimEmail) *Service {
 	return &Service{
-		repo: r,
+		repo:  r,
+		email: email,
 	}
 }
 
@@ -134,6 +141,14 @@ func (s *Service) UbahDataUser(ctx context.Context, id uuid.UUID, body UbahDataU
 		return DetailUser{}, err
 	}
 
+	lama, err := s.repo.GetDetailUser(ctx, id)
+	if errors.Is(err, ErrUserNotFound) {
+		return DetailUser{}, httpx.NotFound("Akun tidak ditemukan", err)
+	}
+	if err != nil {
+		return DetailUser{}, err
+	}
+
 	d, err := s.repo.UbahDataUser(ctx, u)
 	if errors.Is(err, ErrUserNotFound) {
 		return DetailUser{}, httpx.NotFound("Akun tidak ditemukan", err)
@@ -141,7 +156,25 @@ func (s *Service) UbahDataUser(ctx context.Context, id uuid.UUID, body UbahDataU
 	if err != nil {
 		return DetailUser{}, err
 	}
+
+	if rekeningBerubah(lama, d) {
+		s.email.Kirim(emailRekeningDiubah(lama, d))
+	}
 	return d, nil
+}
+
+func rekeningBerubah(lama, baru DetailUser) bool {
+	if lama.NoRekening == nil {
+		return false
+	}
+	return isi(lama.NoRekening) != isi(baru.NoRekening) || isi(lama.NamaBank) != isi(baru.NamaBank)
+}
+
+func isi(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
 }
 
 func validasiUbahData(id uuid.UUID, body UbahDataUserRequest) (UbahDataUser, error) {
@@ -365,6 +398,8 @@ func (s *Service) CreateUser(ctx context.Context, body CreateUserRequest) (User,
 	if err != nil {
 		return User{}, err
 	}
+
+	s.email.Kirim(emailAkunBaru(u))
 	return created, nil
 }
 

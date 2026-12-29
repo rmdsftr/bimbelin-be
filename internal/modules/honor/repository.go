@@ -261,8 +261,9 @@ func (r *Repository) HapusHonor(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
-func (r *Repository) CatatPembayaran(ctx context.Context, p PembayaranBaru) (DetailHonor, error) {
-	return r.dalamKunciHonor(ctx, p.HonorID, "catat pembayaran honor", func(q *sqlc.Queries, h sqlc.LockHonorUntukUbahRow) error {
+func (r *Repository) CatatPembayaran(ctx context.Context, p PembayaranBaru) (PembayaranTercatat, error) {
+	tercatat := PembayaranTercatat{Jumlah: p.Jumlah}
+	detail, err := r.dalamKunciHonor(ctx, p.HonorID, "catat pembayaran honor", func(q *sqlc.Queries, h sqlc.LockHonorUntukUbahRow) error {
 		hitung, err := q.HitungTerbayarHonor(ctx, p.HonorID)
 		if err != nil {
 			return fmt.Errorf("hitung pembayaran honor: %w", err)
@@ -283,8 +284,23 @@ func (r *Repository) CatatPembayaran(ctx context.Context, p PembayaranBaru) (Det
 		}); err != nil {
 			return fmt.Errorf("simpan pembayaran honor: %w", err)
 		}
+
+		tercatat.TanggalBayar = tanggal
+		tercatat.Tutor = PenerimaEmail{
+			ID:       h.TutorID,
+			Nickname: h.Nickname,
+			Email:    h.Email,
+			Role:     string(h.Role),
+			Aktif:    h.IsActive,
+		}
 		return nil
 	})
+	if err != nil {
+		return PembayaranTercatat{}, err
+	}
+
+	tercatat.Detail = detail
+	return tercatat, nil
 }
 
 func cekPembayaran(h sqlc.LockHonorUntukUbahRow, terbayar decimal.Decimal, hariIni time.Time, tanggal *time.Time, jumlah decimal.Decimal) (time.Time, error) {
@@ -404,6 +420,8 @@ func cekItemHonor(tutorID uuid.UUID, namaTutor string, ids []uuid.UUID, rows []s
 			return nil, decimal.Zero, &PertemuanBelumSelesai{NamaMapel: row.NamaMapel, Tanggal: tanggal, Batal: row.Status == sqlc.StatusPertemuanEnumBatal}
 		case row.SudahDiproses:
 			return nil, decimal.Zero, &PertemuanSudahDiproses{NamaMapel: row.NamaMapel, Tanggal: tanggal}
+		case row.HonorKosong:
+			return nil, decimal.Zero, &HonorBelumDiisi{NamaMapel: row.NamaMapel, Tanggal: tanggal}
 		}
 		jumlah = append(jumlah, row.Jumlah)
 		subtotal = subtotal.Add(row.Jumlah)

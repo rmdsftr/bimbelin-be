@@ -16,8 +16,9 @@ type SimpanKehadiranRequest struct {
 }
 
 type KehadiranInput struct {
-	SiswaID     string `json:"siswa_id"`
-	StatusHadir *bool  `json:"status_hadir"`
+	SiswaID        string `json:"siswa_id"`
+	StatusHadir    *bool  `json:"status_hadir"`
+	DurasiTambahan int    `json:"durasi_tambahan"`
 }
 
 type UbahKomponenRequest struct {

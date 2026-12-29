@@ -11,6 +11,7 @@ import (
 
 var ErrMapelTidakDitemukan = errors.New("mapel tidak ditemukan")
 var ErrMapelNonaktif = errors.New("mapel nonaktif")
+var ErrJenjangTidakDitemukan = errors.New("jenjang tidak ditemukan")
 var ErrPertemuanTidakDitemukan = errors.New("pertemuan tidak ditemukan")
 var ErrPertemuanBatal = errors.New("pertemuan batal")
 var ErrPertemuanSelesai = errors.New("pertemuan selesai")
@@ -23,8 +24,21 @@ var ErrSiswaTidakTerdaftar = errors.New("siswa tidak terdaftar di pertemuan")
 var ErrSiswaTerakhir = errors.New("siswa terakhir di pertemuan")
 var ErrTutorTidakTerdaftar = errors.New("tutor tidak terdaftar di pertemuan")
 var ErrTutorTerakhir = errors.New("tutor terakhir di pertemuan")
+var ErrHonorBelumDiisi = errors.New("honor tutor belum diisi")
 var ErrBukanTutorPertemuan = errors.New("bukan tutor pertemuan")
-var ErrHanyaOwnerBatal = errors.New("hanya owner yang bisa membatalkan pertemuan")
+var ErrTutorLebihDariSatu = errors.New("tutor pertemuan lebih dari satu")
+var ErrTanggalLewat = errors.New("tanggal pertemuan sudah lewat")
+var ErrLewatTengahMalam = errors.New("pertemuan melewati tengah malam")
+var ErrJadwalTerkunci = errors.New("jadwal terkunci karena sudah ada dokumentasi atau absensi")
+
+type SesiBelumMulai struct {
+	Tanggal  string
+	JamMulai string
+}
+
+func (e *SesiBelumMulai) Error() string {
+	return fmt.Sprintf("pertemuan baru mulai jam %s tanggal %s", e.JamMulai, e.Tanggal)
+}
 
 type DokumentasiMelebihiBatas struct {
 	Sudah int64
@@ -138,6 +152,14 @@ type MateriNonaktif struct {
 
 func (e *MateriNonaktif) Error() string {
 	return fmt.Sprintf("materi %s nonaktif", e.Topik)
+}
+
+type MateriSudahAda struct {
+	Topik string
+}
+
+func (e *MateriSudahAda) Error() string {
+	return fmt.Sprintf("materi %s sudah ada", e.Topik)
 }
 
 type MateriDipakaiPenilaian struct {

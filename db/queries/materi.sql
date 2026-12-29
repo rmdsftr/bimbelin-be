@@ -1,7 +1,7 @@
 -- name: CekMapelAktif :one
 SELECT is_active FROM mapel WHERE id = $1 FOR SHARE;
 
--- name: CreateMateri :exec
+-- name: CreateMateri :one
 INSERT INTO materi (mapel_id, jenjang_id, topik, deskripsi, urutan)
 VALUES (
     @mapel_id::bigint,
@@ -9,7 +9,8 @@ VALUES (
     @topik,
     sqlc.narg('deskripsi'),
     (SELECT COALESCE(MAX(m.urutan), 0) + 1 FROM materi m WHERE m.mapel_id = @mapel_id::bigint AND m.jenjang_id = @jenjang_id::bigint)
-);
+)
+RETURNING id;
 
 -- name: ListMateri :many
 SELECT mt.id, mt.mapel_id, mp.nama_mapel, mt.jenjang_id, j.nama_jenjang,

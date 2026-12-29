@@ -7,6 +7,7 @@ import (
 	"net/mail"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
@@ -14,6 +15,7 @@ import (
 	"bimbelin/internal/helpers/password"
 	"bimbelin/internal/platform/httpx"
 	"bimbelin/internal/platform/middleware/auth"
+	"bimbelin/internal/sources/mailer"
 	"bimbelin/internal/sources/oauth"
 )
 
@@ -44,21 +46,27 @@ type passwordQuota interface {
 	Release(ctx context.Context, key string)
 }
 
+type pengirimEmail interface {
+	Kirim(s mailer.Surat)
+}
+
 type Service struct {
 	repo     repository
 	tokens   *auth.Token
 	sessions auth.UserStore
 	google   googleVerifier
 	quota    passwordQuota
+	email    pengirimEmail
 }
 
-func NewService(r repository, tokens *auth.Token, sessions auth.UserStore, google googleVerifier, quota passwordQuota) *Service {
+func NewService(r repository, tokens *auth.Token, sessions auth.UserStore, google googleVerifier, quota passwordQuota, email pengirimEmail) *Service {
 	return &Service{
 		repo:     r,
 		tokens:   tokens,
 		sessions: sessions,
 		google:   google,
 		quota:    quota,
+		email:    email,
 	}
 }
 
@@ -221,6 +229,10 @@ func (s *Service) GantiPassword(ctx context.Context, p auth.Payload, body GantiP
 	}
 	if err != nil {
 		return false, err
+	}
+
+	if sudahPunya {
+		s.email.Kirim(emailPasswordDiubah(akun, time.Now()))
 	}
 	return sudahPunya, nil
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"bimbelin/internal/platform/httpx"
+	"bimbelin/internal/platform/identity"
 )
 
 const menitSehari = 24 * 60
@@ -20,7 +21,7 @@ var (
 	batasNominal = decimal.New(1, 16)
 )
 
-func validasiPertemuanBaru(createdBy uuid.UUID, body CreatePertemuanRequest) (NewPertemuan, error) {
+func validasiPertemuanBaru(a identity.Actor, body CreatePertemuanRequest) (NewPertemuan, error) {
 	if body.MapelID < 1 {
 		return NewPertemuan{}, httpx.BadRequest("Mapel wajib dipilih", nil)
 	}
@@ -30,49 +31,34 @@ func validasiPertemuanBaru(createdBy uuid.UUID, body CreatePertemuanRequest) (Ne
 		return NewPertemuan{}, err
 	}
 
-	tutor, err := validasiTutor(body.Tutor)
+	tutor, err := tutorPertemuanBaru(a, body.Tutor)
 	if err != nil {
 		return NewPertemuan{}, err
 	}
 
-	tanggalStr := strings.TrimSpace(body.Tanggal)
-	if tanggalStr == "" {
-		return NewPertemuan{}, httpx.BadRequest("Tanggal wajib diisi", nil)
-	}
-	tanggal, err := time.Parse("2006-01-02", tanggalStr)
+	tanggal, err := validasiTanggal(body.Tanggal)
 	if err != nil {
-		return NewPertemuan{}, httpx.BadRequest("Format tanggal harus YYYY-MM-DD", err)
+		return NewPertemuan{}, err
 	}
 	if tanggal.Before(hariIniWIB(time.Now())) {
 		return NewPertemuan{}, httpx.BadRequest("Tanggal pertemuan tidak boleh sebelum hari ini", nil)
 	}
 
-	jamStr := strings.TrimSpace(body.JamMulai)
-	if jamStr == "" {
-		return NewPertemuan{}, httpx.BadRequest("Jam mulai wajib diisi", nil)
-	}
-	jam, err := time.Parse("15:04", jamStr)
+	mulai, err := validasiJamMulai(body.JamMulai)
 	if err != nil {
-		return NewPertemuan{}, httpx.BadRequest("Format jam mulai harus HH:MM", err)
+		return NewPertemuan{}, err
 	}
-	mulai := jam.Hour()*60 + jam.Minute()
 
-	if body.DurasiMenit == 0 {
-		return NewPertemuan{}, httpx.BadRequest("Durasi wajib diisi", nil)
-	}
-	if body.DurasiMenit < 0 {
-		return NewPertemuan{}, httpx.BadRequest("Durasi minimal 1 menit", nil)
+	if err := validasiDurasi(body.DurasiMenit); err != nil {
+		return NewPertemuan{}, err
 	}
 	if mulai+int(body.DurasiMenit) > menitSehari {
 		return NewPertemuan{}, httpx.BadRequest("Pertemuan tidak boleh melewati tengah malam", nil)
 	}
 
-	lokasi := strings.TrimSpace(body.Lokasi)
-	if lokasi == "" {
-		return NewPertemuan{}, httpx.BadRequest("Lokasi wajib diisi", nil)
-	}
-	if utf8.RuneCountInString(lokasi) > 255 {
-		return NewPertemuan{}, httpx.BadRequest("Lokasi maksimal 255 karakter", nil)
+	lokasi, err := validasiLokasi(body.Lokasi)
+	if err != nil {
+		return NewPertemuan{}, err
 	}
 
 	return NewPertemuan{
@@ -84,8 +70,109 @@ func validasiPertemuanBaru(createdBy uuid.UUID, body CreatePertemuanRequest) (Ne
 		DurasiMenit: body.DurasiMenit,
 		Lokasi:      lokasi,
 		Catatan:     opsional(body.Catatan),
-		CreatedBy:   createdBy,
+		CreatedBy:   a.UserID,
 	}, nil
+}
+
+func validasiUbahPertemuan(id uuid.UUID, body UbahPertemuanRequest) (UbahPertemuan, error) {
+	if !body.Tanggal.Set && !body.JamMulai.Set && !body.DurasiMenit.Set && !body.Lokasi.Set && !body.Catatan.Set {
+		return UbahPertemuan{}, httpx.BadRequest("Tidak ada data yang diubah", nil)
+	}
+
+	u := UbahPertemuan{PertemuanID: id}
+
+	if body.Tanggal.Set {
+		tanggal, err := validasiTanggal(body.Tanggal.V)
+		if err != nil {
+			return UbahPertemuan{}, err
+		}
+		u.Tanggal = &tanggal
+	}
+
+	if body.JamMulai.Set {
+		mulai, err := validasiJamMulai(body.JamMulai.V)
+		if err != nil {
+			return UbahPertemuan{}, err
+		}
+		u.MulaiMenit = &mulai
+	}
+
+	if body.DurasiMenit.Set {
+		if err := validasiDurasi(body.DurasiMenit.V); err != nil {
+			return UbahPertemuan{}, err
+		}
+		u.DurasiMenit = &body.DurasiMenit.V
+	}
+
+	if body.Lokasi.Set {
+		lokasi, err := validasiLokasi(body.Lokasi.V)
+		if err != nil {
+			return UbahPertemuan{}, err
+		}
+		u.Lokasi = &lokasi
+	}
+
+	if body.Catatan.Set {
+		u.SetCatatan = true
+		u.Catatan = opsional(body.Catatan.V)
+	}
+
+	return u, nil
+}
+
+func validasiTanggal(raw string) (time.Time, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return time.Time{}, httpx.BadRequest("Tanggal wajib diisi", nil)
+	}
+	tanggal, err := time.Parse("2006-01-02", raw)
+	if err != nil {
+		return time.Time{}, httpx.BadRequest("Format tanggal harus YYYY-MM-DD", err)
+	}
+	return tanggal, nil
+}
+
+func validasiJamMulai(raw string) (int, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return 0, httpx.BadRequest("Jam mulai wajib diisi", nil)
+	}
+	jam, err := time.Parse("15:04", raw)
+	if err != nil {
+		return 0, httpx.BadRequest("Format jam mulai harus HH:MM", err)
+	}
+	return jam.Hour()*60 + jam.Minute(), nil
+}
+
+func validasiDurasi(menit int16) error {
+	if menit == 0 {
+		return httpx.BadRequest("Durasi wajib diisi", nil)
+	}
+	if menit < 0 {
+		return httpx.BadRequest("Durasi minimal 1 menit", nil)
+	}
+	return nil
+}
+
+func validasiLokasi(raw string) (string, error) {
+	lokasi := strings.TrimSpace(raw)
+	if lokasi == "" {
+		return "", httpx.BadRequest("Lokasi wajib diisi", nil)
+	}
+	if utf8.RuneCountInString(lokasi) > 255 {
+		return "", httpx.BadRequest("Lokasi maksimal 255 karakter", nil)
+	}
+	return lokasi, nil
+}
+
+func tutorPertemuanBaru(a identity.Actor, input []TutorInput) ([]NewTutor, error) {
+	if a.IsOwner {
+		return validasiTutor(input)
+	}
+	if len(input) > 0 {
+		return nil, httpx.Forbidden("Hanya owner yang bisa mengatur tutor dan honor")
+	}
+	return []NewTutor{{TutorID: a.UserID}}, nil
 }
 
 func validasiUbahStatus(body UbahStatusRequest) (string, error) {
@@ -143,6 +230,14 @@ func buildFilter(p ListPertemuanParams) (PertemuanFilter, error) {
 			return PertemuanFilter{}, httpx.BadRequest("Query mapel_id tidak valid", nil)
 		}
 		f.MapelID = &id
+	}
+
+	switch strings.TrimSpace(p.Honor) {
+	case "":
+	case "kosong":
+		f.HonorKosong = true
+	default:
+		return PertemuanFilter{}, httpx.BadRequest(`Query honor hanya boleh bernilai "kosong"`, nil)
 	}
 
 	return f, nil

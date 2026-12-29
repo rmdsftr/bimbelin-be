@@ -20,11 +20,20 @@ type CreatePertemuanRequest struct {
 	Catatan     string       `json:"catatan"`
 }
 
+type UbahPertemuanRequest struct {
+	Tanggal     optional.Value[string] `json:"tanggal"`
+	JamMulai    optional.Value[string] `json:"jam_mulai"`
+	DurasiMenit optional.Value[int16]  `json:"durasi_menit"`
+	Lokasi      optional.Value[string] `json:"lokasi"`
+	Catatan     optional.Value[string] `json:"catatan"`
+}
+
 type ListPertemuanParams struct {
 	TanggalDari   string
 	TanggalSampai string
 	Status        []string
 	MapelID       string
+	Honor         string
 	Search        string
 	Urutan        string
 	Paging        pagination.Params
@@ -58,7 +67,14 @@ type UbahTutorRequest struct {
 }
 
 type SimpanMateriRequest struct {
-	MateriIDs []int64 `json:"materi_ids"`
+	MateriIDs  []int64          `json:"materi_ids"`
+	MateriBaru *MateriBaruInput `json:"materi_baru"`
+}
+
+type MateriBaruInput struct {
+	JenjangID int64   `json:"jenjang_id"`
+	Topik     string  `json:"topik"`
+	Deskripsi *string `json:"deskripsi"`
 }
 
 type UbahStatusRequest struct {

@@ -12,35 +12,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const cariKomponenBelumDibuat = `-- name: CariKomponenBelumDibuat :one
-SELECT u.nama AS nama_tutor, s.nama_siswa
-FROM pertemuan_siswa ps
-JOIN pertemuan_tutor pt ON pt.pertemuan_id = ps.pertemuan_id
-JOIN users u ON u.id = pt.tutor_id
-JOIN siswa s ON s.id = ps.siswa_id
-WHERE ps.pertemuan_id = $1
-  AND NOT EXISTS (
-      SELECT 1
-      FROM penilaian pn
-      JOIN komponen_penilaian kp ON kp.penilaian_id = pn.id
-      WHERE pn.pertemuan_siswa_id = ps.id AND pn.tutor_id = pt.tutor_id
-  )
-ORDER BY LOWER(u.nama), u.id, LOWER(s.nama_siswa), s.id
-LIMIT 1
-`
-
-type CariKomponenBelumDibuatRow struct {
-	NamaTutor string `json:"nama_tutor"`
-	NamaSiswa string `json:"nama_siswa"`
-}
-
-func (q *Queries) CariKomponenBelumDibuat(ctx context.Context, pertemuanID uuid.UUID) (CariKomponenBelumDibuatRow, error) {
-	row := q.db.QueryRow(ctx, cariKomponenBelumDibuat, pertemuanID)
-	var i CariKomponenBelumDibuatRow
-	err := row.Scan(&i.NamaTutor, &i.NamaSiswa)
-	return i, err
-}
-
 const countPertemuanPenilaianSiswa = `-- name: CountPertemuanPenilaianSiswa :one
 SELECT COUNT(*)
 FROM pertemuan_siswa ps
@@ -684,7 +655,7 @@ func (q *Queries) ListPertemuanPenilaianSiswa(ctx context.Context, arg ListPerte
 }
 
 const listSiswaPenilaianPertemuan = `-- name: ListSiswaPenilaianPertemuan :many
-SELECT ps.id, ps.siswa_id, s.nama_siswa, ps.is_hadir
+SELECT ps.id, ps.siswa_id, s.nama_siswa, ps.is_hadir, ps.durasi_tambahan
 FROM pertemuan_siswa ps
 JOIN siswa s ON s.id = ps.siswa_id
 WHERE ps.pertemuan_id = $1::uuid
@@ -698,10 +669,11 @@ type ListSiswaPenilaianPertemuanParams struct {
 }
 
 type ListSiswaPenilaianPertemuanRow struct {
-	ID        uuid.UUID `json:"id"`
-	SiswaID   uuid.UUID `json:"siswa_id"`
-	NamaSiswa string    `json:"nama_siswa"`
-	IsHadir   bool      `json:"is_hadir"`
+	ID             uuid.UUID `json:"id"`
+	SiswaID        uuid.UUID `json:"siswa_id"`
+	NamaSiswa      string    `json:"nama_siswa"`
+	IsHadir        bool      `json:"is_hadir"`
+	DurasiTambahan int16     `json:"durasi_tambahan"`
 }
 
 func (q *Queries) ListSiswaPenilaianPertemuan(ctx context.Context, arg ListSiswaPenilaianPertemuanParams) ([]ListSiswaPenilaianPertemuanRow, error) {
@@ -718,6 +690,7 @@ func (q *Queries) ListSiswaPenilaianPertemuan(ctx context.Context, arg ListSiswa
 			&i.SiswaID,
 			&i.NamaSiswa,
 			&i.IsHadir,
+			&i.DurasiTambahan,
 		); err != nil {
 			return nil, err
 		}
@@ -730,7 +703,7 @@ func (q *Queries) ListSiswaPenilaianPertemuan(ctx context.Context, arg ListSiswa
 }
 
 const listSiswaUntukAbsensi = `-- name: ListSiswaUntukAbsensi :many
-SELECT ps.id, ps.siswa_id, s.nama_siswa, ps.is_hadir,
+SELECT ps.id, ps.siswa_id, s.nama_siswa, ps.is_hadir, ps.durasi_tambahan,
        EXISTS (SELECT 1 FROM tagihan_item ti WHERE ti.pertemuan_siswa_id = ps.id) AS sudah_ditagih,
        EXISTS (
            SELECT 1 FROM penilaian pn
@@ -748,12 +721,13 @@ FOR UPDATE OF ps
 `
 
 type ListSiswaUntukAbsensiRow struct {
-	ID           uuid.UUID `json:"id"`
-	SiswaID      uuid.UUID `json:"siswa_id"`
-	NamaSiswa    string    `json:"nama_siswa"`
-	IsHadir      bool      `json:"is_hadir"`
-	SudahDitagih bool      `json:"sudah_ditagih"`
-	SudahDinilai bool      `json:"sudah_dinilai"`
+	ID             uuid.UUID `json:"id"`
+	SiswaID        uuid.UUID `json:"siswa_id"`
+	NamaSiswa      string    `json:"nama_siswa"`
+	IsHadir        bool      `json:"is_hadir"`
+	DurasiTambahan int16     `json:"durasi_tambahan"`
+	SudahDitagih   bool      `json:"sudah_ditagih"`
+	SudahDinilai   bool      `json:"sudah_dinilai"`
 }
 
 func (q *Queries) ListSiswaUntukAbsensi(ctx context.Context, pertemuanID uuid.UUID) ([]ListSiswaUntukAbsensiRow, error) {
@@ -770,6 +744,7 @@ func (q *Queries) ListSiswaUntukAbsensi(ctx context.Context, pertemuanID uuid.UU
 			&i.SiswaID,
 			&i.NamaSiswa,
 			&i.IsHadir,
+			&i.DurasiTambahan,
 			&i.SudahDitagih,
 			&i.SudahDinilai,
 		); err != nil {
@@ -795,14 +770,20 @@ func (q *Queries) LockPenilaian(ctx context.Context, id uuid.UUID) (StatusDokume
 }
 
 const lockPertemuanUntukIsiPenilaian = `-- name: LockPertemuanUntukIsiPenilaian :one
-SELECT status FROM pertemuan WHERE id = $1 FOR NO KEY UPDATE
+SELECT status, tanggal, jam_mulai FROM pertemuan WHERE id = $1 FOR NO KEY UPDATE
 `
 
-func (q *Queries) LockPertemuanUntukIsiPenilaian(ctx context.Context, id uuid.UUID) (StatusPertemuanEnum, error) {
+type LockPertemuanUntukIsiPenilaianRow struct {
+	Status   StatusPertemuanEnum `json:"status"`
+	Tanggal  pgtype.Date         `json:"tanggal"`
+	JamMulai pgtype.Time         `json:"jam_mulai"`
+}
+
+func (q *Queries) LockPertemuanUntukIsiPenilaian(ctx context.Context, id uuid.UUID) (LockPertemuanUntukIsiPenilaianRow, error) {
 	row := q.db.QueryRow(ctx, lockPertemuanUntukIsiPenilaian, id)
-	var status StatusPertemuanEnum
-	err := row.Scan(&status)
-	return status, err
+	var i LockPertemuanUntukIsiPenilaianRow
+	err := row.Scan(&i.Status, &i.Tanggal, &i.JamMulai)
+	return i, err
 }
 
 const lockPertemuanUntukPenilaian = `-- name: LockPertemuanUntukPenilaian :one
@@ -910,22 +891,30 @@ func (q *Queries) TutorTerdaftarPertemuan(ctx context.Context, arg TutorTerdafta
 const ubahKehadiranSiswaPertemuan = `-- name: UbahKehadiranSiswaPertemuan :execrows
 UPDATE pertemuan_siswa ps
 SET is_hadir = u.is_hadir,
+    durasi_tambahan = u.durasi_tambahan,
     biaya_tambahan = CASE WHEN u.is_hadir THEN ps.biaya_tambahan ELSE 0 END
 FROM (
     SELECT unnest($2::uuid[]) AS id,
-           unnest($3::boolean[]) AS is_hadir
+           unnest($3::boolean[]) AS is_hadir,
+           unnest($4::smallint[]) AS durasi_tambahan
 ) AS u
 WHERE ps.id = u.id AND ps.pertemuan_id = $1::uuid
 `
 
 type UbahKehadiranSiswaPertemuanParams struct {
-	PertemuanID uuid.UUID   `json:"pertemuan_id"`
-	Ids         []uuid.UUID `json:"ids"`
-	Hadir       []bool      `json:"hadir"`
+	PertemuanID    uuid.UUID   `json:"pertemuan_id"`
+	Ids            []uuid.UUID `json:"ids"`
+	Hadir          []bool      `json:"hadir"`
+	DurasiTambahan []int16     `json:"durasi_tambahan"`
 }
 
 func (q *Queries) UbahKehadiranSiswaPertemuan(ctx context.Context, arg UbahKehadiranSiswaPertemuanParams) (int64, error) {
-	result, err := q.db.Exec(ctx, ubahKehadiranSiswaPertemuan, arg.PertemuanID, arg.Ids, arg.Hadir)
+	result, err := q.db.Exec(ctx, ubahKehadiranSiswaPertemuan,
+		arg.PertemuanID,
+		arg.Ids,
+		arg.Hadir,
+		arg.DurasiTambahan,
+	)
 	if err != nil {
 		return 0, err
 	}

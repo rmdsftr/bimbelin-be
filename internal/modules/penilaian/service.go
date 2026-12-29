@@ -15,7 +15,10 @@ import (
 	"bimbelin/internal/platform/middleware/auth"
 )
 
-const maksKomponen = 50
+const (
+	maksKomponen       = 50
+	maksDurasiTambahan = 24 * 60
+)
 
 type repository interface {
 	CreatePenilaian(ctx context.Context, n NewPenilaian) (Penilaian, error)
@@ -207,7 +210,7 @@ func (s *Service) SimpanKehadiran(ctx context.Context, a auth.Actor, pertemuanID
 		var kurang *SiswaKurang
 		var ditagih *SiswaSudahDitagih
 		var dinilai *SiswaSudahDinilai
-		var belumKomponen *KomponenBelumDibuat
+		var belumMulai *SesiBelumMulai
 		switch {
 		case errors.Is(err, ErrPertemuanTidakDitemukan):
 			return nil, httpx.NotFound("Pertemuan tidak ditemukan", err)
@@ -217,8 +220,8 @@ func (s *Service) SimpanKehadiran(ctx context.Context, a auth.Actor, pertemuanID
 			return nil, httpx.BadRequest("Kehadiran di pertemuan yang sudah batal tidak bisa diubah", err)
 		case errors.Is(err, ErrPertemuanSelesai):
 			return nil, httpx.BadRequest("Kehadiran di pertemuan yang sudah selesai tidak bisa diubah", err)
-		case errors.As(err, &belumKomponen):
-			return nil, httpx.BadRequest(fmt.Sprintf("Tutor %s belum membuat komponen penilaian untuk siswa %s", belumKomponen.NamaTutor, belumKomponen.NamaSiswa), err)
+		case errors.As(err, &belumMulai):
+			return nil, httpx.BadRequest(fmt.Sprintf("Absensi baru bisa diisi mulai jam %s tanggal %s", belumMulai.JamMulai, belumMulai.Tanggal), err)
 		case errors.As(err, &tidakTerdaftar):
 			return nil, httpx.BadRequest(fmt.Sprintf("Siswa dengan id %s tidak terdaftar di pertemuan ini", tidakTerdaftar.ID), err)
 		case errors.As(err, &kurang):
@@ -240,6 +243,7 @@ func validasiKehadiran(body SimpanKehadiranRequest) ([]KehadiranSiswa, error) {
 
 	list := make([]KehadiranSiswa, 0, len(body.Kehadiran))
 	seen := make(map[uuid.UUID]struct{}, len(body.Kehadiran))
+	adaHadir := false
 	for i, k := range body.Kehadiran {
 		id, err := uuid.Parse(strings.TrimSpace(k.SiswaID))
 		if err != nil {
@@ -252,7 +256,22 @@ func validasiKehadiran(body SimpanKehadiranRequest) ([]KehadiranSiswa, error) {
 			return nil, httpx.BadRequest(fmt.Sprintf("Siswa dengan id %s dikirim lebih dari sekali", id), nil)
 		}
 		seen[id] = struct{}{}
-		list = append(list, KehadiranSiswa{SiswaID: id, Hadir: *k.StatusHadir})
+		if k.DurasiTambahan < 0 {
+			return nil, httpx.BadRequest(fmt.Sprintf("Durasi tambahan siswa ke-%d tidak boleh minus", i+1), nil)
+		}
+		if k.DurasiTambahan > maksDurasiTambahan {
+			return nil, httpx.BadRequest(fmt.Sprintf("Durasi tambahan siswa ke-%d maksimal %d menit", i+1, maksDurasiTambahan), nil)
+		}
+
+		siswa := KehadiranSiswa{SiswaID: id, Hadir: *k.StatusHadir}
+		if siswa.Hadir {
+			siswa.DurasiTambahan = int16(k.DurasiTambahan)
+			adaHadir = true
+		}
+		list = append(list, siswa)
+	}
+	if !adaHadir {
+		return nil, httpx.BadRequest("Tidak ada siswa yang hadir. Batalkan pertemuannya kalau memang tidak ada yang datang", nil)
 	}
 	return list, nil
 }

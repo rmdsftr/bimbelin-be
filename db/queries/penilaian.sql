@@ -50,7 +50,7 @@ FROM (
 SELECT EXISTS (SELECT 1 FROM pertemuan WHERE id = $1);
 
 -- name: ListSiswaPenilaianPertemuan :many
-SELECT ps.id, ps.siswa_id, s.nama_siswa, ps.is_hadir
+SELECT ps.id, ps.siswa_id, s.nama_siswa, ps.is_hadir, ps.durasi_tambahan
 FROM pertemuan_siswa ps
 JOIN siswa s ON s.id = ps.siswa_id
 WHERE ps.pertemuan_id = @pertemuan_id::uuid
@@ -115,7 +115,7 @@ WHERE kp.penilaian_id = $1
 ORDER BY kp.urutan;
 
 -- name: LockPertemuanUntukIsiPenilaian :one
-SELECT status FROM pertemuan WHERE id = $1 FOR NO KEY UPDATE;
+SELECT status, tanggal, jam_mulai FROM pertemuan WHERE id = $1 FOR NO KEY UPDATE;
 
 -- name: IsiKomponenPenilaian :execrows
 UPDATE komponen_penilaian k
@@ -131,24 +131,8 @@ WHERE k.id = u.id AND k.penilaian_id = @penilaian_id::uuid;
 -- name: SimpanCatatanPenilaian :exec
 UPDATE penilaian SET catatan_tutor = sqlc.narg(catatan_tutor)::text WHERE id = @id::uuid;
 
--- name: CariKomponenBelumDibuat :one
-SELECT u.nama AS nama_tutor, s.nama_siswa
-FROM pertemuan_siswa ps
-JOIN pertemuan_tutor pt ON pt.pertemuan_id = ps.pertemuan_id
-JOIN users u ON u.id = pt.tutor_id
-JOIN siswa s ON s.id = ps.siswa_id
-WHERE ps.pertemuan_id = $1
-  AND NOT EXISTS (
-      SELECT 1
-      FROM penilaian pn
-      JOIN komponen_penilaian kp ON kp.penilaian_id = pn.id
-      WHERE pn.pertemuan_siswa_id = ps.id AND pn.tutor_id = pt.tutor_id
-  )
-ORDER BY LOWER(u.nama), u.id, LOWER(s.nama_siswa), s.id
-LIMIT 1;
-
 -- name: ListSiswaUntukAbsensi :many
-SELECT ps.id, ps.siswa_id, s.nama_siswa, ps.is_hadir,
+SELECT ps.id, ps.siswa_id, s.nama_siswa, ps.is_hadir, ps.durasi_tambahan,
        EXISTS (SELECT 1 FROM tagihan_item ti WHERE ti.pertemuan_siswa_id = ps.id) AS sudah_ditagih,
        EXISTS (
            SELECT 1 FROM penilaian pn
@@ -167,10 +151,12 @@ FOR UPDATE OF ps;
 -- name: UbahKehadiranSiswaPertemuan :execrows
 UPDATE pertemuan_siswa ps
 SET is_hadir = u.is_hadir,
+    durasi_tambahan = u.durasi_tambahan,
     biaya_tambahan = CASE WHEN u.is_hadir THEN ps.biaya_tambahan ELSE 0 END
 FROM (
     SELECT unnest(@ids::uuid[]) AS id,
-           unnest(@hadir::boolean[]) AS is_hadir
+           unnest(@hadir::boolean[]) AS is_hadir,
+           unnest(@durasi_tambahan::smallint[]) AS durasi_tambahan
 ) AS u
 WHERE ps.id = u.id AND ps.pertemuan_id = @pertemuan_id::uuid;
 

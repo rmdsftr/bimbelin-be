@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 
 	"bimbelin/internal/platform/httpx"
 )
@@ -29,23 +30,28 @@ func validasiTutor(input []TutorInput) ([]NewTutor, error) {
 		}
 		seen[id] = struct{}{}
 
-		if t.Honor == nil {
-			return nil, httpx.BadRequest(fmt.Sprintf("Honor tutor ke-%d wajib diisi", i+1), nil)
-		}
-		honor := *t.Honor
-		if honor.IsNegative() {
-			return nil, httpx.BadRequest(fmt.Sprintf("Honor tutor ke-%d tidak boleh negatif", i+1), nil)
-		}
-		if !honor.Equal(honor.Round(2)) {
-			return nil, httpx.BadRequest(fmt.Sprintf("Honor tutor ke-%d maksimal 2 angka di belakang koma", i+1), nil)
-		}
-		if honor.GreaterThanOrEqual(batasNominal) {
-			return nil, httpx.BadRequest(fmt.Sprintf("Honor tutor ke-%d melebihi batas maksimal", i+1), nil)
+		if t.Honor != nil {
+			if err := validasiHonor(fmt.Sprintf("Honor tutor ke-%d", i+1), *t.Honor); err != nil {
+				return nil, err
+			}
 		}
 
-		tutor = append(tutor, NewTutor{TutorID: id, Honor: honor})
+		tutor = append(tutor, NewTutor{TutorID: id, Honor: t.Honor})
 	}
 	return tutor, nil
+}
+
+func validasiHonor(nama string, honor decimal.Decimal) error {
+	if honor.IsNegative() {
+		return httpx.BadRequest(nama+" tidak boleh negatif", nil)
+	}
+	if !honor.Equal(honor.Round(2)) {
+		return httpx.BadRequest(nama+" maksimal 2 angka di belakang koma", nil)
+	}
+	if honor.GreaterThanOrEqual(batasNominal) {
+		return httpx.BadRequest(nama+" melebihi batas maksimal", nil)
+	}
+	return nil
 }
 
 func validasiUbahTutor(id, tutorID uuid.UUID, body UbahTutorRequest) (UbahTutor, error) {
@@ -56,21 +62,13 @@ func validasiUbahTutor(id, tutorID uuid.UUID, body UbahTutorRequest) (UbahTutor,
 	u := UbahTutor{PertemuanID: id, TutorID: tutorID}
 
 	if body.Honor.Set {
-		if body.Honor.Null {
-			return UbahTutor{}, httpx.BadRequest("Honor tidak boleh kosong", nil)
-		}
-		honor := body.Honor.V
-		if honor.IsNegative() {
-			return UbahTutor{}, httpx.BadRequest("Honor tidak boleh negatif", nil)
-		}
-		if !honor.Equal(honor.Round(2)) {
-			return UbahTutor{}, httpx.BadRequest("Honor maksimal 2 angka di belakang koma", nil)
-		}
-		if honor.GreaterThanOrEqual(batasNominal) {
-			return UbahTutor{}, httpx.BadRequest("Honor melebihi batas maksimal", nil)
+		if !body.Honor.Null {
+			if err := validasiHonor("Honor", body.Honor.V); err != nil {
+				return UbahTutor{}, err
+			}
+			u.Honor = &body.Honor.V
 		}
 		u.SetHonor = true
-		u.Honor = honor
 	}
 
 	if body.HonorTambahan.Set {

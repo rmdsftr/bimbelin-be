@@ -12,6 +12,7 @@ import (
 type NarasiSiap struct {
 	permintaan ai.Permintaan
 	samaran    *samaran
+	nilai      []NilaiPertemuan
 }
 
 type LaporanBaru struct {
@@ -27,6 +28,7 @@ type BahanLaporan struct {
 	NicknameSiswa string
 	NamaMapel     string
 	Pertemuan     []BahanPertemuan
+	Nilai         []NilaiPertemuan
 }
 
 type BahanPertemuan struct {
@@ -94,7 +96,13 @@ type DataPDF struct {
 	PeriodeSelesai  time.Time
 	JumlahPertemuan int64
 	Materi          []string
+	Nilai           []TitikNilai
 	Narasi          string
+}
+
+type TitikNilai struct {
+	Tanggal time.Time
+	Nilai   int32
 }
 
 type FilePDF struct {

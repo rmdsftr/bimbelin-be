@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"bimbelin/internal/platform/httpx"
+	"bimbelin/internal/platform/identity"
 )
 
 func errorPertemuan(err error) error {
@@ -20,6 +21,8 @@ func errorPertemuan(err error) error {
 		return httpx.NotFound("Pertemuan tidak ditemukan", err)
 	case errors.Is(err, ErrBukanTutorPertemuan):
 		return httpx.Forbidden("Kamu bukan tutor pertemuan ini")
+	case errors.Is(err, ErrTutorLebihDariSatu):
+		return httpx.Forbidden("Tutor pertemuan ini lebih dari satu, hanya owner yang bisa mengubahnya")
 	case errors.Is(err, ErrSiswaTidakTerdaftar):
 		return httpx.NotFound("Siswa tidak terdaftar di pertemuan ini", err)
 	case errors.Is(err, ErrTutorTidakTerdaftar):
@@ -40,9 +43,12 @@ func errorPertemuan(err error) error {
 	return err
 }
 
-func errorCreatePertemuan(err error) error {
+func errorCreatePertemuan(a identity.Actor, err error) error {
 	var melebihi *HonorMelebihiTotal
+	var tutorTidakValid *TutorTidakValid
 	switch {
+	case !a.IsOwner && errors.As(err, &tutorTidakValid):
+		return httpx.Forbidden("Kamu tidak terdaftar di mapel ini")
 	case errors.Is(err, ErrMapelTidakDitemukan):
 		return httpx.BadRequest("Mapel tidak ditemukan", err)
 	case errors.Is(err, ErrMapelNonaktif):
@@ -53,21 +59,36 @@ func errorCreatePertemuan(err error) error {
 	return errorPertemuan(err)
 }
 
+func errorUbahPertemuan(err error) error {
+	switch {
+	case errors.Is(err, ErrPertemuanSelesai):
+		return httpx.BadRequest("Pertemuan yang sudah selesai tidak bisa diedit", err)
+	case errors.Is(err, ErrPertemuanBatal):
+		return httpx.BadRequest("Pertemuan yang sudah batal tidak bisa diedit", err)
+	case errors.Is(err, ErrTanggalLewat):
+		return httpx.BadRequest("Tanggal pertemuan tidak boleh sebelum hari ini", err)
+	case errors.Is(err, ErrLewatTengahMalam):
+		return httpx.BadRequest("Pertemuan tidak boleh melewati tengah malam", err)
+	case errors.Is(err, ErrJadwalTerkunci):
+		return httpx.BadRequest("Jadwal tidak bisa diubah karena sudah ada dokumentasi atau absensi", err)
+	}
+	return errorPertemuan(err)
+}
+
 func errorUbahStatus(err error) error {
 	var kurang *ProgresBelumLengkap
+	var dinilai *SiswaSudahDinilai
 	var ditagih *SiswaSudahDitagih
 	var diproses *HonorTutorSudahDiproses
 	switch {
-	case errors.Is(err, ErrHanyaOwnerBatal):
-		return httpx.Forbidden("Hanya owner yang bisa membatalkan pertemuan")
 	case errors.Is(err, ErrPertemuanSelesai):
 		return httpx.BadRequest("Pertemuan yang sudah selesai tidak bisa diubah statusnya", err)
 	case errors.Is(err, ErrPertemuanBatal):
 		return httpx.BadRequest("Pertemuan yang sudah batal tidak bisa diubah statusnya", err)
-	case errors.Is(err, ErrPertemuanSudahAbsensi):
-		return httpx.BadRequest("Pertemuan yang sudah diabsen tidak bisa dibatalkan", err)
 	case errors.As(err, &kurang):
 		return httpx.BadRequest("Pertemuan belum bisa diselesaikan: "+strings.Join(kurang.Kurang, ", "), err)
+	case errors.As(err, &dinilai):
+		return httpx.Conflict(fmt.Sprintf("Siswa %s sudah dinilai, pertemuan tidak bisa dibatalkan", dinilai.Nama), err)
 	case errors.As(err, &ditagih):
 		return httpx.Conflict(fmt.Sprintf("Siswa %s sudah masuk tagihan, pertemuan tidak bisa dibatalkan", ditagih.Nama), err)
 	case errors.As(err, &diproses):
@@ -99,7 +120,14 @@ func errorSimpanMateri(err error) error {
 	var tidakValid *MateriTidakValid
 	var nonaktif *MateriNonaktif
 	var dipakai *MateriDipakaiPenilaian
+	var sudahAda *MateriSudahAda
 	switch {
+	case errors.Is(err, ErrMapelNonaktif):
+		return httpx.BadRequest("Mapel sudah nonaktif, materi baru tidak bisa ditambahkan", err)
+	case errors.Is(err, ErrJenjangTidakDitemukan):
+		return httpx.BadRequest("Jenjang tidak ditemukan", err)
+	case errors.As(err, &sudahAda):
+		return httpx.Conflict(fmt.Sprintf("Materi %s sudah ada di bahan ajar jenjang ini, pilih dari daftar", sudahAda.Topik), err)
 	case errors.Is(err, ErrPertemuanBatal):
 		return httpx.BadRequest("Pertemuan yang sudah batal tidak bisa diubah materinya", err)
 	case errors.Is(err, ErrPertemuanSelesai):
@@ -121,6 +149,8 @@ func errorTambahSiswa(err error) error {
 		return httpx.BadRequest("Pertemuan yang sudah batal tidak bisa ditambah siswanya", err)
 	case errors.Is(err, ErrPertemuanSelesai):
 		return httpx.BadRequest("Pertemuan yang sudah selesai tidak bisa ditambah siswanya", err)
+	case errors.Is(err, ErrPertemuanSudahAbsensi):
+		return httpx.BadRequest("Pertemuan yang sudah diabsen tidak bisa ditambah siswanya", err)
 	case errors.Is(err, ErrSiswaMelebihiBatas):
 		return httpx.BadRequest(fmt.Sprintf("Maksimal %d siswa per pertemuan", maksSiswa), err)
 	case errors.As(err, &sudahAda):
@@ -185,6 +215,8 @@ func errorUbahTutor(err error) error {
 	switch {
 	case errors.Is(err, ErrPertemuanBatal):
 		return httpx.BadRequest("Pertemuan yang sudah batal tidak bisa diubah honornya", err)
+	case errors.Is(err, ErrHonorBelumDiisi):
+		return httpx.BadRequest("Isi honor dulu sebelum mengisi honor tambahan", err)
 	case errors.As(err, &minus):
 		return httpx.BadRequest(fmt.Sprintf("Total honor tutor %s tidak boleh minus", minus.Nama), err)
 	case errors.As(err, &diproses):
@@ -213,7 +245,10 @@ func errorHapusTutor(err error) error {
 
 func errorUploadDokumentasi(err error) error {
 	var lebih *DokumentasiMelebihiBatas
+	var belumMulai *SesiBelumMulai
 	switch {
+	case errors.As(err, &belumMulai):
+		return httpx.BadRequest(fmt.Sprintf("Foto baru bisa diambil mulai jam %s tanggal %s", belumMulai.JamMulai, belumMulai.Tanggal), err)
 	case errors.Is(err, ErrPertemuanSelesai):
 		return httpx.BadRequest("Pertemuan yang sudah selesai tidak bisa ditambah dokumentasinya", err)
 	case errors.Is(err, ErrPertemuanBatal):

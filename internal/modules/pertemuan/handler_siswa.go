@@ -7,16 +7,24 @@ import (
 	"github.com/google/uuid"
 
 	"bimbelin/internal/platform/httpx"
+	"bimbelin/internal/platform/identity"
+	"bimbelin/internal/platform/middleware/auth"
 )
 
 type siswaService interface {
-	TambahSiswaPertemuan(ctx context.Context, id uuid.UUID, siswaIDs []uuid.UUID) (DataDetail, error)
+	TambahSiswaPertemuan(ctx context.Context, a identity.Actor, id uuid.UUID, siswaIDs []uuid.UUID) (DataDetail, error)
 	UbahSiswaPertemuan(ctx context.Context, u UbahSiswa) (DataDetail, error)
-	HapusSiswaPertemuan(ctx context.Context, id, siswaID uuid.UUID) (DataDetail, error)
+	HapusSiswaPertemuan(ctx context.Context, a identity.Actor, id, siswaID uuid.UUID) (DataDetail, error)
 }
 
 func (h *Handler) TambahSiswaPertemuan(w http.ResponseWriter, r *http.Request) {
 	id, err := httpx.PathUUID(r, "id")
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	actor, err := auth.CurrentUser(r)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -34,13 +42,13 @@ func (h *Handler) TambahSiswaPertemuan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	detail, err := h.svc.TambahSiswaPertemuan(r.Context(), id, siswaIDs)
+	detail, err := h.svc.TambahSiswaPertemuan(r.Context(), actor, id, siswaIDs)
 	if err != nil {
 		httpx.WriteError(w, r, errorTambahSiswa(err))
 		return
 	}
 
-	httpx.WriteResponse(w, http.StatusCreated, "Siswa berhasil ditambahkan ke pertemuan", susunDetail(detail))
+	httpx.WriteResponse(w, http.StatusCreated, "Siswa berhasil ditambahkan ke pertemuan", susunDetailSesuaiRole(actor, detail))
 }
 
 func (h *Handler) UbahSiswaPertemuan(w http.ResponseWriter, r *http.Request) {
@@ -90,11 +98,17 @@ func (h *Handler) HapusSiswaPertemuan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	detail, err := h.svc.HapusSiswaPertemuan(r.Context(), id, siswaID)
+	actor, err := auth.CurrentUser(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	detail, err := h.svc.HapusSiswaPertemuan(r.Context(), actor, id, siswaID)
 	if err != nil {
 		httpx.WriteError(w, r, errorHapusSiswa(err))
 		return
 	}
 
-	httpx.WriteResponse(w, http.StatusOK, "Siswa berhasil dihapus dari pertemuan", susunDetail(detail))
+	httpx.WriteResponse(w, http.StatusOK, "Siswa berhasil dihapus dari pertemuan", susunDetailSesuaiRole(actor, detail))
 }

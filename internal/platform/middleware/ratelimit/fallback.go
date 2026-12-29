@@ -2,6 +2,7 @@ package ratelimit
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"sync"
 	"sync/atomic"
@@ -73,6 +74,12 @@ func (l *Limiter) redisReady() bool {
 }
 
 func (l *Limiter) recoverRedis() {
+	defer func() {
+		if p := recover(); p != nil {
+			slog.Error("cek redis gagal", "error", fmt.Errorf("panic: %v", p))
+		}
+	}()
+
 	if err := l.redis.ping(); err != nil {
 		return
 	}

@@ -3,6 +3,7 @@ package master
 import (
 	"bimbelin/internal/helpers/optional"
 	"bimbelin/internal/helpers/pagination"
+	"bimbelin/internal/helpers/topik"
 	"bimbelin/internal/platform/httpx"
 	"bimbelin/internal/platform/middleware/auth"
 	"context"
@@ -308,11 +309,11 @@ func (s *Service) CreateMateri(ctx context.Context, a auth.Actor, m CreateMateri
 		return httpx.BadRequest("Jenjang wajib dipilih", nil)
 	}
 
-	topik, err := validasiTopik(m.Topik)
+	topikMateri, err := topik.Validate(m.Topik)
 	if err != nil {
 		return err
 	}
-	m.Topik = topik
+	m.Topik = topikMateri
 
 	if m.Deskripsi != nil {
 		deskripsi := strings.TrimSpace(*m.Deskripsi)
@@ -379,17 +380,6 @@ func (s *Service) AktifkanMapel(ctx context.Context, id int64) error {
 	return nil
 }
 
-func validasiTopik(topik string) (string, error) {
-	topik = strings.TrimSpace(topik)
-	if topik == "" {
-		return "", httpx.BadRequest("Topik tidak boleh kosong", nil)
-	}
-	if utf8.RuneCountInString(topik) > 150 {
-		return "", httpx.BadRequest("Topik maksimal 150 karakter", nil)
-	}
-	return topik, nil
-}
-
 func (s *Service) UpdateMateri(ctx context.Context, a auth.Actor, id int64, m UpdateMateri) error {
 	if !m.Topik.Set && !m.Deskripsi.Set {
 		return httpx.BadRequest("Tidak ada data yang diubah", nil)
@@ -399,11 +389,11 @@ func (s *Service) UpdateMateri(ctx context.Context, a auth.Actor, id int64, m Up
 		if m.Topik.Null {
 			return httpx.BadRequest("Topik tidak boleh kosong", nil)
 		}
-		topik, err := validasiTopik(m.Topik.V)
+		topikMateri, err := topik.Validate(m.Topik.V)
 		if err != nil {
 			return err
 		}
-		m.Topik.V = topik
+		m.Topik.V = topikMateri
 	}
 
 	if m.Deskripsi.Set && !m.Deskripsi.Null {

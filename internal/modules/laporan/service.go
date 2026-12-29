@@ -76,6 +76,7 @@ func (s *Service) SiapkanNarasi(ctx context.Context, body NarasiRequest) (Narasi
 			Isi:       susunIsiNarasi(samar, n),
 		},
 		samaran: sm,
+		nilai:   bahan.Nilai,
 	}, nil
 }
 

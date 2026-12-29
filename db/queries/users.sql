@@ -15,7 +15,7 @@ SELECT id, nama, nickname, email, role, foto, no_hp, nama_bank, no_rekening, is_
 FROM users WHERE id = $1;
 
 -- name: GetUserIdentityByEmail :one
-SELECT id, nama, password AS password_hash, google_id, role, is_active FROM users WHERE LOWER(email) = LOWER(@email);
+SELECT id, nama, nickname, email, password AS password_hash, google_id, role, is_active FROM users WHERE LOWER(email) = LOWER(@email);
 
 -- name: SetWebSession :exec
 UPDATE users SET web_session_id = @web_session_id, last_login_at = now() WHERE id = @id;
@@ -24,10 +24,10 @@ UPDATE users SET web_session_id = @web_session_id, last_login_at = now() WHERE i
 UPDATE users SET web_session_id = NULL WHERE id = @id AND web_session_id = @web_session_id;
 
 -- name: GetUserIdentityByGoogleID :one
-SELECT id, nama, password AS password_hash, google_id, role, is_active FROM users WHERE google_id = @google_id;
+SELECT id, nama, nickname, email, password AS password_hash, google_id, role, is_active FROM users WHERE google_id = @google_id;
 
 -- name: GetUserIdentityByID :one
-SELECT id, nama, password AS password_hash, google_id, role, is_active FROM users WHERE id = $1;
+SELECT id, nama, nickname, email, password AS password_hash, google_id, role, is_active FROM users WHERE id = $1;
 
 -- name: GantiPassword :execrows
 UPDATE users SET

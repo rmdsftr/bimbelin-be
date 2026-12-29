@@ -1,9 +1,12 @@
 package main
 
 import (
+	"bimbelin/internal/modules/reminder"
 	"bimbelin/internal/platform/config"
 	"bimbelin/internal/platform/database"
+	"bimbelin/internal/platform/database/sqlc"
 	"bimbelin/internal/router"
+	"bimbelin/internal/sources/mailer"
 	"context"
 	"log/slog"
 	"os"
@@ -42,7 +45,19 @@ func run() error {
 		defer rdb.Close()
 	}
 
-	router := router.New(db, rdb, cfg)
+	email := mailer.NewResend(cfg.Email)
+	defer email.Tutup(cfg.Server.ShutdownTimeout)
+
+	if cfg.Server.Mode == "production" {
+		reminderSvc := reminder.NewService(reminder.NewRepository(sqlc.New(db)), email)
+		selesai := reminder.NewScheduler(reminderSvc).Mulai(ctx)
+		defer func() {
+			stop()
+			<-selesai
+		}()
+	}
+
+	router := router.New(db, rdb, cfg, email)
 	server := NewServer(cfg.Server, router)
 
 	return serve(ctx, server, cfg.Server.ShutdownTimeout)

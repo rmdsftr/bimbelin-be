@@ -60,6 +60,15 @@ type SiswaPerTutor struct {
 	Mapel       []MapelSiswa `json:"mapel"`
 }
 
+type CalonSiswa struct {
+	SiswaID            uuid.UUID `json:"siswa_id"`
+	NamaSiswa          string    `json:"nama_siswa"`
+	Kelas              int16     `json:"kelas"`
+	JenjangID          int64     `json:"jenjang_id"`
+	NamaJenjang        string    `json:"nama_jenjang"`
+	DefaultDurasiMenit *int16    `json:"default_durasi_menit"`
+}
+
 type MapelSiswa struct {
 	MapelID   int64  `json:"mapel_id"`
 	NamaMapel string `json:"nama_mapel"`

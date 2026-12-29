@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"math"
 	"net"
+	"net/mail"
 	"net/netip"
 	"net/url"
 	"os"
@@ -24,6 +25,7 @@ type Config struct {
 	Google     Google
 	Cloudflare Cloudflare
 	AI         AI
+	Email      Email
 }
 
 type Server struct {
@@ -92,6 +94,12 @@ type AI struct {
 	MaxTokens int
 }
 
+type Email struct {
+	APIKey      string
+	From        string
+	FrontendURL string
+}
+
 func Load() (Config, error) {
 	if err := loadEnv(); err != nil {
 		return Config{}, err
@@ -151,6 +159,11 @@ func Load() (Config, error) {
 			APIKey:    l.required("GEMINI_API_KEY"),
 			Model:     l.str("GEMINI_MODEL", "gemini-flash-latest"),
 			MaxTokens: l.num("GEMINI_MAX_TOKENS", 16000),
+		},
+		Email: Email{
+			APIKey:      l.required("RESEND_API_KEY"),
+			From:        l.sender("EMAIL_FROM"),
+			FrontendURL: l.origin("FRONTEND_URL"),
 		},
 	}
 
@@ -317,6 +330,25 @@ func (l *loader) origins(key string) []string {
 		list = append(list, s)
 	}
 	return list
+}
+
+func (l *loader) origin(key string) string {
+	s := strings.ToLower(l.required(key))
+	if s != "" && !validOrigin(s) {
+		l.errs = append(l.errs, fmt.Errorf("%s harus berisi alamat seperti https://contoh.com tanpa garis miring di akhir, dapat %q", key, s))
+	}
+	return s
+}
+
+func (l *loader) sender(key string) string {
+	s := l.required(key)
+	if s == "" {
+		return ""
+	}
+	if _, err := mail.ParseAddress(s); err != nil {
+		l.errs = append(l.errs, fmt.Errorf("%s harus berisi pengirim seperti Bimbel.in <noreply@contoh.com>, dapat %q", key, s))
+	}
+	return s
 }
 
 func validOrigin(s string) bool {

@@ -15,6 +15,8 @@ import (
 	"bimbelin/internal/platform/middleware/auth"
 )
 
+var zonaWIB = time.FixedZone("WIB", 7*60*60)
+
 type Repository struct {
 	db *pgxpool.Pool
 	q  *sqlc.Queries
@@ -309,6 +311,7 @@ func susunPenilaian(siswaRows []sqlc.ListSiswaPenilaianPertemuanRow, penilaianRo
 			SiswaID:          s.SiswaID,
 			NamaSiswa:        s.NamaSiswa,
 			Kehadiran:        s.IsHadir,
+			DurasiTambahan:   s.DurasiTambahan,
 			Penilaian:        p,
 		})
 	}
@@ -514,7 +517,7 @@ func (r *Repository) SimpanKehadiran(ctx context.Context, a auth.Actor, pertemua
 
 	q := r.q.WithTx(tx)
 
-	status, err := q.LockPertemuanUntukIsiPenilaian(ctx, pertemuanID)
+	pertemuan, err := q.LockPertemuanUntukIsiPenilaian(ctx, pertemuanID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrPertemuanTidakDitemukan
 	}
@@ -532,58 +535,23 @@ func (r *Repository) SimpanKehadiran(ctx context.Context, a auth.Actor, pertemua
 	if !tutorTerdaftar {
 		return nil, ErrBukanTutorPertemuan
 	}
-	if status == sqlc.StatusPertemuanEnumBatal {
+	if pertemuan.Status == sqlc.StatusPertemuanEnumBatal {
 		return nil, ErrPertemuanBatal
 	}
-	if status == sqlc.StatusPertemuanEnumSelesai {
+	if pertemuan.Status == sqlc.StatusPertemuanEnumSelesai {
 		return nil, ErrPertemuanSelesai
 	}
-
-	belum, err := q.CariKomponenBelumDibuat(ctx, pertemuanID)
-	if err == nil {
-		return nil, &KomponenBelumDibuat{NamaTutor: belum.NamaTutor, NamaSiswa: belum.NamaSiswa}
-	}
-	if !errors.Is(err, pgx.ErrNoRows) {
-		return nil, fmt.Errorf("cek komponen penilaian: %w", err)
+	if err := cekSudahMulai(pertemuan.Tanggal.Time, int(pertemuan.JamMulai.Microseconds/60_000_000), time.Now()); err != nil {
+		return nil, err
 	}
 
 	rows, err := q.ListSiswaUntukAbsensi(ctx, pertemuanID)
 	if err != nil {
 		return nil, fmt.Errorf("ambil siswa pertemuan: %w", err)
 	}
-	terdaftar := make(map[uuid.UUID]struct{}, len(rows))
-	for _, row := range rows {
-		terdaftar[row.SiswaID] = struct{}{}
-	}
-	diminta := make(map[uuid.UUID]bool, len(list))
-	for _, k := range list {
-		if _, ok := terdaftar[k.SiswaID]; !ok {
-			return nil, &SiswaTidakTerdaftar{ID: k.SiswaID}
-		}
-		diminta[k.SiswaID] = k.Hadir
-	}
-	if len(list) < len(rows) {
-		return nil, &SiswaKurang{Kurang: len(rows) - len(list)}
-	}
-
-	ubah := sqlc.UbahKehadiranSiswaPertemuanParams{
-		PertemuanID: pertemuanID,
-		Ids:         make([]uuid.UUID, 0, len(rows)),
-		Hadir:       make([]bool, 0, len(rows)),
-	}
-	for _, row := range rows {
-		hadir := diminta[row.SiswaID]
-		if hadir == row.IsHadir {
-			continue
-		}
-		if row.SudahDitagih {
-			return nil, &SiswaSudahDitagih{Nama: row.NamaSiswa}
-		}
-		if row.SudahDinilai {
-			return nil, &SiswaSudahDinilai{Nama: row.NamaSiswa}
-		}
-		ubah.Ids = append(ubah.Ids, row.ID)
-		ubah.Hadir = append(ubah.Hadir, hadir)
+	ubah, err := susunUbahKehadiran(pertemuanID, rows, list)
+	if err != nil {
+		return nil, err
 	}
 
 	if len(ubah.Ids) > 0 {
@@ -612,6 +580,54 @@ func (r *Repository) SimpanKehadiran(ctx context.Context, a auth.Actor, pertemua
 		return nil, fmt.Errorf("commit simpan kehadiran: %w", err)
 	}
 	return hasil, nil
+}
+
+func cekSudahMulai(tanggal time.Time, mulaiMenit int, sekarang time.Time) error {
+	mulai := time.Date(tanggal.Year(), tanggal.Month(), tanggal.Day(), 0, mulaiMenit, 0, 0, zonaWIB)
+	if sekarang.Before(mulai) {
+		return &SesiBelumMulai{Tanggal: tanggal.Format("2006-01-02"), JamMulai: formatJam(mulaiMenit)}
+	}
+	return nil
+}
+
+func susunUbahKehadiran(pertemuanID uuid.UUID, rows []sqlc.ListSiswaUntukAbsensiRow, list []KehadiranSiswa) (sqlc.UbahKehadiranSiswaPertemuanParams, error) {
+	terdaftar := make(map[uuid.UUID]struct{}, len(rows))
+	for _, row := range rows {
+		terdaftar[row.SiswaID] = struct{}{}
+	}
+	diminta := make(map[uuid.UUID]KehadiranSiswa, len(list))
+	for _, k := range list {
+		if _, ok := terdaftar[k.SiswaID]; !ok {
+			return sqlc.UbahKehadiranSiswaPertemuanParams{}, &SiswaTidakTerdaftar{ID: k.SiswaID}
+		}
+		diminta[k.SiswaID] = k
+	}
+	if len(list) < len(rows) {
+		return sqlc.UbahKehadiranSiswaPertemuanParams{}, &SiswaKurang{Kurang: len(rows) - len(list)}
+	}
+
+	ubah := sqlc.UbahKehadiranSiswaPertemuanParams{
+		PertemuanID:    pertemuanID,
+		Ids:            make([]uuid.UUID, 0, len(rows)),
+		Hadir:          make([]bool, 0, len(rows)),
+		DurasiTambahan: make([]int16, 0, len(rows)),
+	}
+	for _, row := range rows {
+		baru := diminta[row.SiswaID]
+		if baru.Hadir == row.IsHadir && baru.DurasiTambahan == row.DurasiTambahan {
+			continue
+		}
+		if baru.Hadir != row.IsHadir && row.SudahDitagih {
+			return sqlc.UbahKehadiranSiswaPertemuanParams{}, &SiswaSudahDitagih{Nama: row.NamaSiswa}
+		}
+		if baru.Hadir != row.IsHadir && row.SudahDinilai {
+			return sqlc.UbahKehadiranSiswaPertemuanParams{}, &SiswaSudahDinilai{Nama: row.NamaSiswa}
+		}
+		ubah.Ids = append(ubah.Ids, row.ID)
+		ubah.Hadir = append(ubah.Hadir, baru.Hadir)
+		ubah.DurasiTambahan = append(ubah.DurasiTambahan, baru.DurasiTambahan)
+	}
+	return ubah, nil
 }
 
 func ambilPenilaianSiswa(ctx context.Context, q *sqlc.Queries, penilaianID uuid.UUID) (PenilaianSiswa, error) {

@@ -124,6 +124,27 @@ FROM mapel_tutor tm
 JOIN mapel m ON m.id = tm.mapel_id
 WHERE tm.user_id = @tutor_id::uuid AND m.is_active;
 
+-- name: ListCalonSiswaByTutor :many
+SELECT s.id, s.nama_siswa, s.kelas, s.jenjang_id, j.nama_jenjang, j.default_durasi_menit
+FROM mapel_tutor tm
+JOIN mapel m ON m.id = tm.mapel_id
+JOIN tarif_siswa ts ON ts.mapel_id = m.id
+JOIN siswa s ON s.id = ts.siswa_id AND s.jenjang_id = ts.jenjang_id
+JOIN jenjang j ON j.id = s.jenjang_id
+WHERE tm.user_id = @tutor_id::uuid AND m.id = @mapel_id::bigint AND m.is_active AND s.is_active
+  AND (sqlc.narg(search)::text IS NULL OR s.nama_siswa ILIKE '%' || sqlc.narg(search)::text || '%')
+ORDER BY LOWER(s.nama_siswa), s.id
+LIMIT sqlc.arg(lim) OFFSET sqlc.arg(off);
+
+-- name: CountCalonSiswaByTutor :one
+SELECT COUNT(*)
+FROM mapel_tutor tm
+JOIN mapel m ON m.id = tm.mapel_id
+JOIN tarif_siswa ts ON ts.mapel_id = m.id
+JOIN siswa s ON s.id = ts.siswa_id AND s.jenjang_id = ts.jenjang_id
+WHERE tm.user_id = @tutor_id::uuid AND m.id = @mapel_id::bigint AND m.is_active AND s.is_active
+  AND (sqlc.narg(search)::text IS NULL OR s.nama_siswa ILIKE '%' || sqlc.narg(search)::text || '%');
+
 -- name: ListSiswaByTutor :many
 SELECT s.id, s.nama_siswa, s.kelas, j.nama_jenjang, s.sekolah
 FROM pertemuan_tutor pt

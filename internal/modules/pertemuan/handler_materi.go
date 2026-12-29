@@ -12,7 +12,7 @@ import (
 )
 
 type materiService interface {
-	SimpanMateriPertemuan(ctx context.Context, a identity.Actor, id uuid.UUID, materiIDs []int64) ([]DataMateri, error)
+	SimpanMateriPertemuan(ctx context.Context, a identity.Actor, id uuid.UUID, materiIDs []int64, baru *MateriBaru) ([]DataMateri, error)
 }
 
 func (h *Handler) SimpanMateriPertemuan(w http.ResponseWriter, r *http.Request) {
@@ -34,12 +34,13 @@ func (h *Handler) SimpanMateriPertemuan(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	if err := validasiMateriIDs(body.MateriIDs); err != nil {
+	baru, err := validasiSimpanMateri(body)
+	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
 
-	materi, err := h.svc.SimpanMateriPertemuan(r.Context(), actor, id, body.MateriIDs)
+	materi, err := h.svc.SimpanMateriPertemuan(r.Context(), actor, id, body.MateriIDs, baru)
 	if err != nil {
 		httpx.WriteError(w, r, errorSimpanMateri(err))
 		return

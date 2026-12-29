@@ -86,11 +86,11 @@ func (e *SiswaSudahDinilai) Error() string {
 	return fmt.Sprintf("siswa %s sudah dinilai", e.Nama)
 }
 
-type KomponenBelumDibuat struct {
-	NamaTutor string
-	NamaSiswa string
+type SesiBelumMulai struct {
+	Tanggal  string
+	JamMulai string
 }
 
-func (e *KomponenBelumDibuat) Error() string {
-	return fmt.Sprintf("tutor %s belum membuat komponen penilaian untuk siswa %s", e.NamaTutor, e.NamaSiswa)
+func (e *SesiBelumMulai) Error() string {
+	return fmt.Sprintf("pertemuan baru mulai jam %s tanggal %s", e.JamMulai, e.Tanggal)
 }

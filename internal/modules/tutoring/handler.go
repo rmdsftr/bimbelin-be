@@ -8,6 +8,7 @@ import (
 
 	"bimbelin/internal/helpers/pagination"
 	"bimbelin/internal/platform/httpx"
+	"bimbelin/internal/platform/middleware/auth"
 )
 
 type service interface {
@@ -17,6 +18,7 @@ type service interface {
 	GetListPertemuanTutor(ctx context.Context, tutorID uuid.UUID, p ListPertemuanTutorParams) ([]PertemuanTutor, int64, error)
 	GetListMapelTutor(ctx context.Context, tutorID uuid.UUID, paging pagination.Params) ([]MapelPerTutor, int64, error)
 	GetListSiswaTutor(ctx context.Context, f SiswaTutorFilter) ([]SiswaPerTutor, int64, error)
+	GetListCalonSiswa(ctx context.Context, f CalonSiswaFilter) ([]CalonSiswa, int64, error)
 }
 
 type Handler struct {
@@ -173,4 +175,37 @@ func (h *Handler) ListSiswaTutor(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httpx.WriteResponse(w, http.StatusOK, "List siswa tutor berhasil diambil", pagination.NewPage(items, total, paging))
+}
+
+func (h *Handler) ListCalonSiswa(w http.ResponseWriter, r *http.Request) {
+	actor, err := auth.CurrentUser(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	mapelID, err := httpx.PathInt64(r, "mapel_id")
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	paging, err := pagination.FromRequest(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	items, total, err := h.svc.GetListCalonSiswa(r.Context(), CalonSiswaFilter{
+		TutorID: actor.UserID,
+		MapelID: mapelID,
+		Search:  httpx.QueryString(r, "search"),
+		Paging:  paging,
+	})
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	httpx.WriteResponse(w, http.StatusOK, "List calon siswa berhasil diambil", pagination.NewPage(items, total, paging))
 }

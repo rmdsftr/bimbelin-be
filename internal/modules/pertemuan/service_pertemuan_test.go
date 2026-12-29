@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"bimbelin/internal/platform/httpx"
+	"bimbelin/internal/platform/identity"
 )
 
 type fakePertemuanRepo struct {
@@ -24,6 +25,8 @@ type fakePertemuanRepo struct {
 	errs     map[string]error
 	ada      bool
 	foto     []string
+	progres  DataProgres
+	jadwal   JadwalPertemuan
 }
 
 func (r *fakePertemuanRepo) WithTx(ctx context.Context, name string, fn func(repository) error) error {
@@ -42,11 +45,34 @@ func (r *fakePertemuanRepo) LockPertemuan(ctx context.Context, id uuid.UUID) (Pe
 	if id != r.id || !r.ada {
 		return PertemuanTerkunci{}, ErrPertemuanTidakDitemukan
 	}
-	return PertemuanTerkunci{Status: r.status}, r.errs["LockPertemuan"]
+	return PertemuanTerkunci{JadwalPertemuan: r.jadwal, Status: r.status}, r.errs["LockPertemuan"]
 }
 
 func (r *fakePertemuanRepo) GetProgres(ctx context.Context, id uuid.UUID) (DataProgres, error) {
-	return DataProgres{AbsensiAt: r.absensi}, r.errs["GetProgres"]
+	progres := r.progres
+	progres.AbsensiAt = r.absensi
+	return progres, r.errs["GetProgres"]
+}
+
+func (r *fakePertemuanRepo) UbahStatus(ctx context.Context, id uuid.UUID, status string) error {
+	r.status = status
+	return nil
+}
+
+func (r *fakePertemuanRepo) FinalkanPenilaian(ctx context.Context, id uuid.UUID) error {
+	return nil
+}
+
+func (r *fakePertemuanRepo) GetDetailPertemuan(ctx context.Context, id uuid.UUID) (DataDetail, error) {
+	return DataDetail{Pertemuan: DataPertemuan{ID: id}}, nil
+}
+
+func (r *fakePertemuanRepo) GetPertemuanEmail(ctx context.Context, id uuid.UUID) (PertemuanEmail, error) {
+	return PertemuanEmail{JadwalPertemuan: r.jadwal, ID: id}, nil
+}
+
+func (r *fakePertemuanRepo) HitungDokumentasi(ctx context.Context, id uuid.UUID) (int64, error) {
+	return int64(len(r.foto)), nil
 }
 
 func (r *fakePertemuanRepo) CariKeuangan(ctx context.Context, id uuid.UUID) (KeuanganPertemuan, error) {
@@ -230,7 +256,7 @@ func TestHapusPertemuan(t *testing.T) {
 				id = uuid.New()
 			}
 
-			err := NewService(repo, penyimpanan).HapusPertemuan(context.Background(), id)
+			err := NewService(repo, penyimpanan, &fakeEmail{}).HapusPertemuan(context.Background(), identity.Actor{IsOwner: true}, id)
 
 			if !sameError(err, c.wantErr) {
 				t.Fatalf("error = %v, seharusnya %v", err, c.wantErr)
@@ -256,5 +282,140 @@ func TestHapusPertemuan(t *testing.T) {
 				t.Errorf("foto dihapus dari penyimpanan = %v, seharusnya %v", penyimpanan.dihapus, c.foto)
 			}
 		})
+	}
+}
+
+func TestUbahStatusPertemuan(t *testing.T) {
+	sekarang := time.Now()
+	lengkap := DataProgres{AdaMateri: true, TotalPenilaian: 2, SudahKomponen: 2, SudahDinilai: 2, JumlahDokumentasi: 1}
+	foto := []string{"dokumentasi/a.jpg"}
+
+	cases := []struct {
+		test       string
+		status     string
+		absensi    *time.Time
+		progres    DataProgres
+		keuangan   KeuanganPertemuan
+		dinilai    string
+		wantErr    error
+		wantStatus int
+		dihapus    []string
+	}{
+		{test: "batal sebelum absensi", status: statusBatal, dihapus: foto},
+		{test: "batal setelah absensi selama belum dinilai", status: statusBatal, absensi: &sekarang, dihapus: foto},
+		{
+			test:       "batal ditolak kalau sudah ada yang dinilai",
+			status:     statusBatal,
+			absensi:    &sekarang,
+			dinilai:    "Budi",
+			wantErr:    &SiswaSudahDinilai{Nama: "Budi"},
+			wantStatus: http.StatusConflict,
+		},
+		{
+			test:       "batal ditolak kalau sudah ada yang ditagih",
+			status:     statusBatal,
+			absensi:    &sekarang,
+			keuangan:   KeuanganPertemuan{SiswaDitagih: "Budi"},
+			wantErr:    &SiswaSudahDitagih{Nama: "Budi"},
+			wantStatus: http.StatusConflict,
+		},
+		{test: "selesai kalau semua progres terisi", status: statusSelesai, absensi: &sekarang, progres: lengkap},
+		{
+			test:   "selesai ditolak dan kekurangannya disebut sesuai urutan progres",
+			status: statusSelesai,
+			progres: DataProgres{
+				TotalPenilaian: 2,
+				SudahKomponen:  1,
+			},
+			wantErr: &ProgresBelumLengkap{Kurang: []string{
+				"materi belum diisi",
+				"komponen penilaian baru 1 dari 2",
+				"dokumentasi belum ada",
+				"absensi belum diisi",
+				"penilaian siswa baru 0 dari 2",
+			}},
+			wantStatus: http.StatusBadRequest,
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.test, func(t *testing.T) {
+			repo := &fakePertemuanRepo{
+				id:       uuid.New(),
+				status:   "terjadwal",
+				absensi:  c.absensi,
+				progres:  c.progres,
+				keuangan: c.keuangan,
+				dinilai:  c.dinilai,
+				ada:      true,
+				foto:     slices.Clone(foto),
+			}
+			penyimpanan := &fakeFoto{}
+
+			_, err := NewService(repo, penyimpanan, &fakeEmail{}).UbahStatusPertemuan(context.Background(), identity.Actor{IsOwner: true}, repo.id, c.status)
+
+			if !sameError(err, c.wantErr) {
+				t.Fatalf("error = %v, seharusnya %v", err, c.wantErr)
+			}
+			if !slices.Equal(penyimpanan.dihapus, c.dihapus) {
+				t.Errorf("foto dihapus = %v, seharusnya %v", penyimpanan.dihapus, c.dihapus)
+			}
+			if c.wantErr != nil {
+				cekStatusHTTP(t, errorUbahStatus(err), c.wantStatus)
+				if repo.status != "terjadwal" {
+					t.Errorf("status berubah jadi %s padahal ditolak", repo.status)
+				}
+				return
+			}
+			if repo.status != c.status {
+				t.Errorf("status = %s, seharusnya %s", repo.status, c.status)
+			}
+		})
+	}
+}
+
+func TestCekSudahMulai(t *testing.T) {
+	jadwal := JadwalPertemuan{Tanggal: time.Date(2026, 12, 28, 0, 0, 0, 0, time.UTC), MulaiMenit: 14 * 60, DurasiMenit: 60}
+	belum := &SesiBelumMulai{Tanggal: "2026-12-28", JamMulai: "14:00"}
+	cases := []struct {
+		test     string
+		sekarang time.Time
+		wantErr  error
+	}{
+		{test: "setengah jam sebelum mulai", sekarang: time.Date(2026, 12, 28, 13, 30, 0, 0, zonaWIB), wantErr: belum},
+		{test: "satu detik sebelum mulai", sekarang: time.Date(2026, 12, 28, 13, 59, 59, 0, zonaWIB), wantErr: belum},
+		{test: "jam yang sama sehari sebelumnya", sekarang: time.Date(2026, 12, 27, 15, 0, 0, 0, zonaWIB), wantErr: belum},
+		{test: "tepat jam mulai", sekarang: time.Date(2026, 12, 28, 14, 0, 0, 0, zonaWIB)},
+		{test: "tepat jam mulai walau server memakai UTC", sekarang: time.Date(2026, 12, 28, 7, 0, 0, 0, time.UTC)},
+		{test: "setelah jam selesai", sekarang: time.Date(2026, 12, 28, 18, 0, 0, 0, zonaWIB)},
+		{test: "besoknya", sekarang: time.Date(2026, 12, 29, 8, 0, 0, 0, zonaWIB)},
+	}
+	for _, c := range cases {
+		t.Run(c.test, func(t *testing.T) {
+			if err := cekSudahMulai(jadwal, c.sekarang); !sameError(err, c.wantErr) {
+				t.Fatalf("error = %v, seharusnya %v", err, c.wantErr)
+			}
+		})
+	}
+}
+
+func TestUploadDokumentasiSebelumMulai(t *testing.T) {
+	besok := hariIniWIB(time.Now()).AddDate(0, 0, 1)
+	repo := &fakePertemuanRepo{
+		id:     uuid.New(),
+		status: "terjadwal",
+		ada:    true,
+		jadwal: JadwalPertemuan{Tanggal: besok, MulaiMenit: 8 * 60, DurasiMenit: 60},
+	}
+	owner := identity.Actor{IsOwner: true}
+
+	err := cekUploadDokumentasi(context.Background(), repo, owner, repo.id, 1)
+	if !sameError(err, &SesiBelumMulai{Tanggal: besok.Format("2006-01-02"), JamMulai: "08:00"}) {
+		t.Fatalf("error = %v, seharusnya ditolak karena belum mulai", err)
+	}
+	cekStatusHTTP(t, errorUploadDokumentasi(err), http.StatusBadRequest)
+
+	repo.jadwal.Tanggal = besok.AddDate(0, 0, -2)
+	if err := cekUploadDokumentasi(context.Background(), repo, owner, repo.id, 1); err != nil {
+		t.Fatalf("error = %v, seharusnya boleh setelah sesi mulai", err)
 	}
 }

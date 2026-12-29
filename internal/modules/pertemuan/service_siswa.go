@@ -6,11 +6,14 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
+
+	"bimbelin/internal/platform/identity"
 )
 
 type siswaRepository interface {
 	LockCalonSiswa(ctx context.Context, mapelID int64, ids []uuid.UUID) ([]CalonSiswa, error)
-	CariBentrokSiswa(ctx context.Context, ids []uuid.UUID, j JadwalPertemuan) (BentrokJadwal, bool, error)
+	LockSiswaTerdaftar(ctx context.Context, pertemuanID uuid.UUID) ([]uuid.UUID, error)
+	CariBentrokSiswa(ctx context.Context, kecuali uuid.UUID, ids []uuid.UUID, j JadwalPertemuan) (BentrokJadwal, bool, error)
 	ListSiswaID(ctx context.Context, pertemuanID uuid.UUID) ([]uuid.UUID, error)
 	TambahSiswa(ctx context.Context, pertemuanID uuid.UUID, siswa []SiswaBaru) error
 	GetSiswaUntukUbah(ctx context.Context, pertemuanID, siswaID uuid.UUID) (SiswaUntukUbah, error)
@@ -19,10 +22,20 @@ type siswaRepository interface {
 	HapusSiswa(ctx context.Context, s SiswaUntukHapus) error
 }
 
-func (s *Service) TambahSiswaPertemuan(ctx context.Context, id uuid.UUID, siswaIDs []uuid.UUID) (DataDetail, error) {
+func (s *Service) TambahSiswaPertemuan(ctx context.Context, a identity.Actor, id uuid.UUID, siswaIDs []uuid.UUID) (DataDetail, error) {
 	return s.ubahPertemuan(ctx, "tambah siswa pertemuan", id, func(tx repository, p PertemuanTerkunci) error {
+		if err := cekSatuSatunyaTutor(ctx, tx, a, id); err != nil {
+			return err
+		}
 		if err := cekMasihTerjadwal(p.Status); err != nil {
 			return err
+		}
+		progres, err := tx.GetProgres(ctx, id)
+		if err != nil {
+			return err
+		}
+		if progres.AbsensiAt != nil {
+			return ErrPertemuanSudahAbsensi
 		}
 
 		terdaftar, err := tx.ListSiswaID(ctx, id)
@@ -40,14 +53,11 @@ func (s *Service) TambahSiswaPertemuan(ctx context.Context, id uuid.UUID, siswaI
 		if len(terdaftar)+len(siswa) > maksSiswa {
 			return ErrSiswaMelebihiBatas
 		}
-		if err := cekBentrokSiswa(ctx, tx, siswaIDs, p.JadwalPertemuan); err != nil {
+		if err := cekBentrokSiswa(ctx, tx, id, siswaIDs, p.JadwalPertemuan); err != nil {
 			return err
 		}
 
 		if err := tx.TambahSiswa(ctx, id, siswa); err != nil {
-			return err
-		}
-		if err := tx.ResetAbsensi(ctx, id); err != nil {
 			return err
 		}
 		return tx.HitungRingkasan(ctx, id)
@@ -79,8 +89,11 @@ func (s *Service) UbahSiswaPertemuan(ctx context.Context, u UbahSiswa) (DataDeta
 	})
 }
 
-func (s *Service) HapusSiswaPertemuan(ctx context.Context, id, siswaID uuid.UUID) (DataDetail, error) {
+func (s *Service) HapusSiswaPertemuan(ctx context.Context, a identity.Actor, id, siswaID uuid.UUID) (DataDetail, error) {
 	return s.ubahPertemuan(ctx, "hapus siswa pertemuan", id, func(tx repository, p PertemuanTerkunci) error {
+		if err := cekSatuSatunyaTutor(ctx, tx, a, id); err != nil {
+			return err
+		}
 		if err := cekMasihTerjadwal(p.Status); err != nil {
 			return err
 		}
@@ -154,8 +167,8 @@ func biayaSesuaiKehadiran(u UbahSiswa, s SiswaUntukUbah) (UbahSiswa, error) {
 	return u, nil
 }
 
-func cekBentrokSiswa(ctx context.Context, tx repository, ids []uuid.UUID, j JadwalPertemuan) error {
-	bentrok, ada, err := tx.CariBentrokSiswa(ctx, ids, j)
+func cekBentrokSiswa(ctx context.Context, tx repository, pertemuanID uuid.UUID, ids []uuid.UUID, j JadwalPertemuan) error {
+	bentrok, ada, err := tx.CariBentrokSiswa(ctx, pertemuanID, ids, j)
 	if err != nil {
 		return err
 	}

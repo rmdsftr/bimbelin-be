@@ -60,6 +60,7 @@ func (r *Repository) GetListPertemuan(ctx context.Context, f PertemuanFilter) ([
 		TanggalSampai: sampai,
 		Status:        f.Status,
 		MapelID:       f.MapelID,
+		HonorKosong:   f.HonorKosong,
 		Search:        f.Search,
 		UrutanAsc:     f.UrutanAsc,
 		Lim:           f.Paging.Limit(),
@@ -74,6 +75,7 @@ func (r *Repository) GetListPertemuan(ctx context.Context, f PertemuanFilter) ([
 		TanggalSampai: sampai,
 		Status:        f.Status,
 		MapelID:       f.MapelID,
+		HonorKosong:   f.HonorKosong,
 		Search:        f.Search,
 	})
 	if err != nil {
@@ -177,6 +179,39 @@ func (r *Repository) GetDetailPertemuan(ctx context.Context, id uuid.UUID) (Data
 	}, nil
 }
 
+func (r *Repository) GetPertemuanEmail(ctx context.Context, id uuid.UUID) (PertemuanEmail, error) {
+	row, err := r.q.GetPertemuan(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return PertemuanEmail{}, ErrPertemuanTidakDitemukan
+	}
+	if err != nil {
+		return PertemuanEmail{}, fmt.Errorf("ambil pertemuan untuk email: %w", err)
+	}
+
+	siswa, err := r.q.ListNicknameSiswaPertemuan(ctx, id)
+	if err != nil {
+		return PertemuanEmail{}, fmt.Errorf("ambil nickname siswa pertemuan: %w", err)
+	}
+
+	rows, err := r.q.ListPenerimaEmailPertemuan(ctx, id)
+	if err != nil {
+		return PertemuanEmail{}, fmt.Errorf("ambil penerima email pertemuan: %w", err)
+	}
+	tutor := make([]PenerimaEmail, 0, len(rows))
+	for _, t := range rows {
+		tutor = append(tutor, PenerimaEmail{ID: t.ID, Nickname: t.Nickname, Email: t.Email, Role: string(t.Role)})
+	}
+
+	return PertemuanEmail{
+		JadwalPertemuan: jadwalDari(row.Tanggal, row.JamMulai, row.DurasiMenit),
+		ID:              row.ID,
+		NamaMapel:       row.NamaMapel,
+		Lokasi:          teksAtauKosong(row.Lokasi),
+		Siswa:           siswa,
+		Tutor:           tutor,
+	}, nil
+}
+
 func (r *Repository) LockPertemuan(ctx context.Context, id uuid.UUID) (PertemuanTerkunci, error) {
 	row, err := r.q.LockPertemuanUntukUbah(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -190,7 +225,6 @@ func (r *Repository) LockPertemuan(ctx context.Context, id uuid.UUID) (Pertemuan
 		MapelID:         row.MapelID,
 		Status:          string(row.Status),
 		TotalPertemuan:  row.TotalPertemuan,
-		BagiHasilTutor:  row.BagiHasilTutor,
 	}, nil
 }
 
@@ -238,6 +272,22 @@ func (r *Repository) HapusPertemuan(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
+func (r *Repository) UbahPertemuan(ctx context.Context, j JadwalPertemuan, u UbahPertemuan) error {
+	err := r.q.UbahPertemuan(ctx, sqlc.UbahPertemuanParams{
+		Tanggal:     tanggalOpsional(&j.Tanggal),
+		JamMulai:    jamDariMenit(j.MulaiMenit),
+		DurasiMenit: j.DurasiMenit,
+		Lokasi:      u.Lokasi,
+		SetCatatan:  u.SetCatatan,
+		Catatan:     u.Catatan,
+		ID:          u.PertemuanID,
+	})
+	if err != nil {
+		return fmt.Errorf("ubah pertemuan: %w", err)
+	}
+	return nil
+}
+
 func (r *Repository) UbahStatus(ctx context.Context, id uuid.UUID, status string) error {
 	if err := r.q.UbahStatusPertemuan(ctx, sqlc.UbahStatusPertemuanParams{Status: sqlc.StatusPertemuanEnum(status), ID: id}); err != nil {
 		return fmt.Errorf("ubah status pertemuan: %w", err)
@@ -248,13 +298,6 @@ func (r *Repository) UbahStatus(ctx context.Context, id uuid.UUID, status string
 func (r *Repository) FinalkanPenilaian(ctx context.Context, id uuid.UUID) error {
 	if err := r.q.FinalkanPenilaianPertemuan(ctx, id); err != nil {
 		return fmt.Errorf("finalkan penilaian pertemuan: %w", err)
-	}
-	return nil
-}
-
-func (r *Repository) ResetAbsensi(ctx context.Context, id uuid.UUID) error {
-	if err := r.q.ResetAbsensiPertemuan(ctx, id); err != nil {
-		return fmt.Errorf("reset absensi pertemuan: %w", err)
 	}
 	return nil
 }

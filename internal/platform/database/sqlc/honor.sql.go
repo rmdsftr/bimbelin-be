@@ -57,6 +57,7 @@ FROM pertemuan_tutor pt
 JOIN pertemuan p ON p.id = pt.pertemuan_id
 JOIN users u ON u.id = pt.tutor_id
 WHERE p.status = 'selesai'
+  AND pt.honor IS NOT NULL
   AND NOT EXISTS (SELECT 1 FROM honor_item hi WHERE hi.pertemuan_tutor_id = pt.id)
   AND ($1::text IS NULL OR u.nama ILIKE '%' || $1::text || '%')
 `
@@ -212,7 +213,8 @@ func (q *Queries) GetHonor(ctx context.Context, id uuid.UUID) (GetHonorRow, erro
 
 const getPertemuanTutorUntukHonor = `-- name: GetPertemuanTutorUntukHonor :many
 SELECT pt.id, pt.tutor_id,
-       (pt.honor + pt.honor_tambahan)::numeric AS jumlah,
+       (pt.honor IS NULL)::boolean AS honor_kosong,
+       COALESCE(pt.honor + pt.honor_tambahan, 0)::numeric AS jumlah,
        p.status, p.tanggal, m.nama_mapel,
        EXISTS (SELECT 1 FROM honor_item hi WHERE hi.pertemuan_tutor_id = pt.id) AS sudah_diproses
 FROM pertemuan_tutor pt
@@ -224,6 +226,7 @@ WHERE pt.id = ANY($1::uuid[])
 type GetPertemuanTutorUntukHonorRow struct {
 	ID            uuid.UUID           `json:"id"`
 	TutorID       uuid.UUID           `json:"tutor_id"`
+	HonorKosong   bool                `json:"honor_kosong"`
 	Jumlah        decimal.Decimal     `json:"jumlah"`
 	Status        StatusPertemuanEnum `json:"status"`
 	Tanggal       pgtype.Date         `json:"tanggal"`
@@ -243,6 +246,7 @@ func (q *Queries) GetPertemuanTutorUntukHonor(ctx context.Context, ids []uuid.UU
 		if err := rows.Scan(
 			&i.ID,
 			&i.TutorID,
+			&i.HonorKosong,
 			&i.Jumlah,
 			&i.Status,
 			&i.Tanggal,
@@ -336,13 +340,14 @@ const listCalonHonorByTutor = `-- name: ListCalonHonorByTutor :many
 SELECT pt.id, pt.tutor_id, p.id AS pertemuan_id,
        p.mapel_id, m.nama_mapel,
        p.tanggal, p.jam_mulai, p.durasi_menit,
-       pt.honor, pt.honor_tambahan,
+       pt.honor::numeric AS honor, pt.honor_tambahan,
        (pt.honor + pt.honor_tambahan)::numeric AS jumlah
 FROM pertemuan_tutor pt
 JOIN pertemuan p ON p.id = pt.pertemuan_id
 JOIN mapel m ON m.id = p.mapel_id
 WHERE pt.tutor_id = ANY($1::uuid[])
   AND p.status = 'selesai'
+  AND pt.honor IS NOT NULL
   AND NOT EXISTS (SELECT 1 FROM honor_item hi WHERE hi.pertemuan_tutor_id = pt.id)
 ORDER BY pt.tutor_id, p.tanggal, p.jam_mulai, p.id
 `
@@ -497,7 +502,7 @@ const listHonorItem = `-- name: ListHonorItem :many
 SELECT hi.id, hi.pertemuan_tutor_id, hi.jumlah,
        p.id AS pertemuan_id, p.mapel_id, m.nama_mapel,
        p.tanggal, p.jam_mulai, p.durasi_menit,
-       pt.honor, pt.honor_tambahan
+       pt.honor::numeric AS honor, pt.honor_tambahan
 FROM honor_item hi
 JOIN pertemuan_tutor pt ON pt.id = hi.pertemuan_tutor_id
 JOIN pertemuan p ON p.id = pt.pertemuan_id
@@ -606,6 +611,7 @@ FROM pertemuan_tutor pt
 JOIN pertemuan p ON p.id = pt.pertemuan_id
 JOIN users u ON u.id = pt.tutor_id
 WHERE p.status = 'selesai'
+  AND pt.honor IS NOT NULL
   AND NOT EXISTS (SELECT 1 FROM honor_item hi WHERE hi.pertemuan_tutor_id = pt.id)
   AND ($1::text IS NULL OR u.nama ILIKE '%' || $1::text || '%')
 GROUP BY u.id, u.nama
@@ -652,7 +658,8 @@ func (q *Queries) ListTutorCalonHonor(ctx context.Context, arg ListTutorCalonHon
 }
 
 const lockHonorUntukUbah = `-- name: LockHonorUntukUbah :one
-SELECT h.status, h.tanggal, h.tutor_id, u.nama AS nama_tutor, h.subtotal, h.penyesuaian
+SELECT h.status, h.tanggal, h.tutor_id, u.nama AS nama_tutor, h.subtotal, h.penyesuaian,
+       u.nickname, u.email, u.role, u.is_active
 FROM honor h
 JOIN users u ON u.id = h.tutor_id
 WHERE h.id = $1
@@ -666,6 +673,10 @@ type LockHonorUntukUbahRow struct {
 	NamaTutor   string            `json:"nama_tutor"`
 	Subtotal    decimal.Decimal   `json:"subtotal"`
 	Penyesuaian decimal.Decimal   `json:"penyesuaian"`
+	Nickname    string            `json:"nickname"`
+	Email       string            `json:"email"`
+	Role        RoleEnum          `json:"role"`
+	IsActive    bool              `json:"is_active"`
 }
 
 func (q *Queries) LockHonorUntukUbah(ctx context.Context, id uuid.UUID) (LockHonorUntukUbahRow, error) {
@@ -678,6 +689,10 @@ func (q *Queries) LockHonorUntukUbah(ctx context.Context, id uuid.UUID) (LockHon
 		&i.NamaTutor,
 		&i.Subtotal,
 		&i.Penyesuaian,
+		&i.Nickname,
+		&i.Email,
+		&i.Role,
+		&i.IsActive,
 	)
 	return i, err
 }

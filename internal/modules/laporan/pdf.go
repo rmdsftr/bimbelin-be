@@ -25,6 +25,7 @@ const (
 	tinggiBaris     = 16.0
 	jarakParagraf   = 7.0
 	jarakBagian     = 14.0
+	jarakJudul      = 3.0
 	posisiTitikDua  = marginSamping + 116
 	posisiNilai     = posisiTitikDua + 10
 	hurufBiasa      = "biasa"
@@ -59,20 +60,10 @@ func buatPDF(d DataPDF) (isi []byte, err error) {
 		}
 	}()
 
-	pdf := &gopdf.GoPdf{}
-	pdf.Start(gopdf.Config{PageSize: gopdf.Rect{W: lebarHalaman, H: tinggiHalaman}})
-	if err := pdf.AddTTFFontData(hurufBiasa, fontBiasa); err != nil {
-		return nil, fmt.Errorf("muat font biasa: %w", err)
+	p, err := mulaiPDF()
+	if err != nil {
+		return nil, err
 	}
-	if err := pdf.AddTTFFontData(hurufTebal, fontTebal); err != nil {
-		return nil, fmt.Errorf("muat font tebal: %w", err)
-	}
-
-	var sumber io.ReadSeeker = bytes.NewReader(templatePDF)
-	p := &penulisPDF{pdf: pdf}
-	pdf.AddPage()
-	p.template = pdf.ImportPageStream(&sumber, 1, kotakTemplate)
-	p.pasangTemplate()
 
 	p.judul("Data Siswa")
 	p.data("Nama Siswa", d.NamaSiswa)
@@ -87,17 +78,37 @@ func buatPDF(d DataPDF) (isi []byte, err error) {
 	p.daftar("Materi", d.Materi)
 	p.y += jarakBagian
 
+	p.grafik(d.Nilai)
+
 	p.judul("Hasil Bimbingan Belajar")
-	p.paragraf(d.Narasi)
+	p.narasi(d.Narasi)
 
 	if p.err != nil {
 		return nil, fmt.Errorf("tulis pdf laporan: %w", p.err)
 	}
-	isi, err = pdf.GetBytesPdfReturnErr()
+	isi, err = p.pdf.GetBytesPdfReturnErr()
 	if err != nil {
 		return nil, fmt.Errorf("susun pdf laporan: %w", err)
 	}
 	return isi, nil
+}
+
+func mulaiPDF() (*penulisPDF, error) {
+	pdf := &gopdf.GoPdf{}
+	pdf.Start(gopdf.Config{PageSize: gopdf.Rect{W: lebarHalaman, H: tinggiHalaman}})
+	if err := pdf.AddTTFFontData(hurufBiasa, fontBiasa); err != nil {
+		return nil, fmt.Errorf("muat font biasa: %w", err)
+	}
+	if err := pdf.AddTTFFontData(hurufTebal, fontTebal); err != nil {
+		return nil, fmt.Errorf("muat font tebal: %w", err)
+	}
+
+	var sumber io.ReadSeeker = bytes.NewReader(templatePDF)
+	p := &penulisPDF{pdf: pdf}
+	pdf.AddPage()
+	p.template = pdf.ImportPageStream(&sumber, 1, kotakTemplate)
+	p.pasangTemplate()
+	return p, nil
 }
 
 func (p *penulisPDF) pasangTemplate() {
@@ -140,7 +151,7 @@ func (p *penulisPDF) judul(teks string) {
 	p.sediakan((barisSetelahSub + 1) * tinggiBaris)
 	p.huruf(hurufTebal, ukuranJudul)
 	p.tulis(marginSamping, teks)
-	p.y += tinggiBaris + 3
+	p.y += tinggiBaris + jarakJudul
 	p.huruf(hurufBiasa, ukuranHuruf)
 }
 
@@ -168,16 +179,6 @@ func (p *penulisPDF) daftar(label string, isi []string) {
 		p.sediakan(tinggiBaris)
 		p.tulis(posisiNilai, strconv.Itoa(i+1)+".")
 		p.baris(x, p.pecah(teks, marginSamping+lebarIsi-x))
-	}
-}
-
-func (p *penulisPDF) paragraf(teks string) {
-	for _, bagian := range strings.Split(strings.ReplaceAll(teks, "\r\n", "\n"), "\n") {
-		if strings.TrimSpace(bagian) == "" {
-			continue
-		}
-		p.baris(marginSamping, p.pecah(bagian, lebarIsi))
-		p.y += jarakParagraf
 	}
 }
 

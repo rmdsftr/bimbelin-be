@@ -16,8 +16,9 @@ type pertemuanService interface {
 	CreatePertemuan(ctx context.Context, n NewPertemuan) (PertemuanDibuat, error)
 	GetListPertemuan(ctx context.Context, f PertemuanFilter) ([]RingkasanPertemuan, int64, error)
 	GetDetailPertemuan(ctx context.Context, a identity.Actor, id uuid.UUID) (DataDetail, error)
+	UbahPertemuan(ctx context.Context, a identity.Actor, u UbahPertemuan) (DataDetail, error)
 	UbahStatusPertemuan(ctx context.Context, a identity.Actor, id uuid.UUID, status string) (DataDetail, error)
-	HapusPertemuan(ctx context.Context, id uuid.UUID) error
+	HapusPertemuan(ctx context.Context, a identity.Actor, id uuid.UUID) error
 }
 
 func (h *Handler) CreatePertemuan(w http.ResponseWriter, r *http.Request) {
@@ -33,7 +34,7 @@ func (h *Handler) CreatePertemuan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	pertemuan, err := validasiPertemuanBaru(actor.UserID, body)
+	pertemuan, err := validasiPertemuanBaru(actor, body)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -41,11 +42,11 @@ func (h *Handler) CreatePertemuan(w http.ResponseWriter, r *http.Request) {
 
 	created, err := h.svc.CreatePertemuan(r.Context(), pertemuan)
 	if err != nil {
-		httpx.WriteError(w, r, errorCreatePertemuan(err))
+		httpx.WriteError(w, r, errorCreatePertemuan(actor, err))
 		return
 	}
 
-	httpx.WriteResponse(w, http.StatusCreated, "Pertemuan berhasil dibuat", susunPertemuan(created))
+	httpx.WriteResponse(w, http.StatusCreated, "Pertemuan berhasil dibuat", susunPertemuanSesuaiRole(actor, created))
 }
 
 func (h *Handler) ListPertemuan(w http.ResponseWriter, r *http.Request) {
@@ -61,6 +62,7 @@ func (h *Handler) ListPertemuan(w http.ResponseWriter, r *http.Request) {
 		TanggalSampai: q.Get("tanggal_sampai"),
 		Status:        q["status"],
 		MapelID:       q.Get("mapel_id"),
+		Honor:         q.Get("honor"),
 		Search:        q.Get("search"),
 		Urutan:        q.Get("urutan"),
 		Paging:        paging,
@@ -99,6 +101,40 @@ func (h *Handler) DetailPertemuan(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httpx.WriteResponse(w, http.StatusOK, "Detail pertemuan berhasil diambil", susunDetailSesuaiRole(actor, detail))
+}
+
+func (h *Handler) UbahPertemuan(w http.ResponseWriter, r *http.Request) {
+	id, err := httpx.PathUUID(r, "id")
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	actor, err := auth.CurrentUser(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	var body UbahPertemuanRequest
+	if err := httpx.BindBody(w, r, &body); err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	ubah, err := validasiUbahPertemuan(id, body)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	detail, err := h.svc.UbahPertemuan(r.Context(), actor, ubah)
+	if err != nil {
+		httpx.WriteError(w, r, errorUbahPertemuan(err))
+		return
+	}
+
+	httpx.WriteResponse(w, http.StatusOK, "Pertemuan berhasil diubah", susunDetailSesuaiRole(actor, detail))
 }
 
 func (h *Handler) UbahStatusPertemuan(w http.ResponseWriter, r *http.Request) {
@@ -146,7 +182,13 @@ func (h *Handler) HapusPertemuan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.svc.HapusPertemuan(r.Context(), id); err != nil {
+	actor, err := auth.CurrentUser(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	if err := h.svc.HapusPertemuan(r.Context(), actor, id); err != nil {
 		httpx.WriteError(w, r, errorHapusPertemuan(err))
 		return
 	}

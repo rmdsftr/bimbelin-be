@@ -63,3 +63,18 @@ type PembayaranBaru struct {
 	Catatan      *string
 	CreatedBy    uuid.UUID
 }
+
+type PembayaranTercatat struct {
+	Detail       DetailHonor
+	Tutor        PenerimaEmail
+	Jumlah       decimal.Decimal
+	TanggalBayar time.Time
+}
+
+type PenerimaEmail struct {
+	ID       uuid.UUID
+	Nickname string
+	Email    string
+	Role     string
+	Aktif    bool
+}

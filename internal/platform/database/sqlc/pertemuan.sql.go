@@ -19,16 +19,18 @@ FROM pertemuan_siswa ps
 JOIN pertemuan p ON p.id = ps.pertemuan_id
 JOIN siswa s ON s.id = ps.siswa_id
 WHERE ps.siswa_id = ANY($1::uuid[])
-  AND p.tanggal = $2::date
+  AND p.id <> $2::uuid
+  AND p.tanggal = $3::date
   AND p.status <> 'batal'
-  AND (EXTRACT(EPOCH FROM p.jam_mulai)::int / 60) < $3::int
-  AND (EXTRACT(EPOCH FROM p.jam_mulai)::int / 60) + p.durasi_menit > $4::int
+  AND (EXTRACT(EPOCH FROM p.jam_mulai)::int / 60) < $4::int
+  AND (EXTRACT(EPOCH FROM p.jam_mulai)::int / 60) + p.durasi_menit > $5::int
 ORDER BY p.jam_mulai, LOWER(s.nama_siswa)
 LIMIT 1
 `
 
 type CariBentrokSiswaParams struct {
 	Ids          []uuid.UUID `json:"ids"`
+	Kecuali      uuid.UUID   `json:"kecuali"`
 	Tanggal      pgtype.Date `json:"tanggal"`
 	SelesaiMenit int32       `json:"selesai_menit"`
 	MulaiMenit   int32       `json:"mulai_menit"`
@@ -43,6 +45,7 @@ type CariBentrokSiswaRow struct {
 func (q *Queries) CariBentrokSiswa(ctx context.Context, arg CariBentrokSiswaParams) (CariBentrokSiswaRow, error) {
 	row := q.db.QueryRow(ctx, cariBentrokSiswa,
 		arg.Ids,
+		arg.Kecuali,
 		arg.Tanggal,
 		arg.SelesaiMenit,
 		arg.MulaiMenit,
@@ -58,16 +61,18 @@ FROM pertemuan_tutor pt
 JOIN pertemuan p ON p.id = pt.pertemuan_id
 JOIN users u ON u.id = pt.tutor_id
 WHERE pt.tutor_id = ANY($1::uuid[])
-  AND p.tanggal = $2::date
+  AND p.id <> $2::uuid
+  AND p.tanggal = $3::date
   AND p.status <> 'batal'
-  AND (EXTRACT(EPOCH FROM p.jam_mulai)::int / 60) < $3::int
-  AND (EXTRACT(EPOCH FROM p.jam_mulai)::int / 60) + p.durasi_menit > $4::int
+  AND (EXTRACT(EPOCH FROM p.jam_mulai)::int / 60) < $4::int
+  AND (EXTRACT(EPOCH FROM p.jam_mulai)::int / 60) + p.durasi_menit > $5::int
 ORDER BY p.jam_mulai, LOWER(u.nama)
 LIMIT 1
 `
 
 type CariBentrokTutorParams struct {
 	Ids          []uuid.UUID `json:"ids"`
+	Kecuali      uuid.UUID   `json:"kecuali"`
 	Tanggal      pgtype.Date `json:"tanggal"`
 	SelesaiMenit int32       `json:"selesai_menit"`
 	MulaiMenit   int32       `json:"mulai_menit"`
@@ -82,6 +87,7 @@ type CariBentrokTutorRow struct {
 func (q *Queries) CariBentrokTutor(ctx context.Context, arg CariBentrokTutorParams) (CariBentrokTutorRow, error) {
 	row := q.db.QueryRow(ctx, cariBentrokTutor,
 		arg.Ids,
+		arg.Kecuali,
 		arg.Tanggal,
 		arg.SelesaiMenit,
 		arg.MulaiMenit,
@@ -157,15 +163,16 @@ WHERE ($1::date IS NULL OR p.tanggal >= $1::date)
   AND ($2::date IS NULL OR p.tanggal <= $2::date)
   AND ($3::text[] IS NULL OR p.status::text = ANY($3::text[]))
   AND ($4::bigint IS NULL OR p.mapel_id = $4::bigint)
-  AND ($5::text IS NULL
-    OR m.nama_mapel ILIKE '%' || $5::text || '%'
+  AND (NOT $5::boolean OR (p.bagi_hasil_tutor IS NULL AND p.status <> 'batal'))
+  AND ($6::text IS NULL
+    OR m.nama_mapel ILIKE '%' || $6::text || '%'
     OR EXISTS (
         SELECT 1 FROM pertemuan_siswa ps JOIN siswa s ON s.id = ps.siswa_id
-        WHERE ps.pertemuan_id = p.id AND s.nama_siswa ILIKE '%' || $5::text || '%'
+        WHERE ps.pertemuan_id = p.id AND s.nama_siswa ILIKE '%' || $6::text || '%'
     )
     OR EXISTS (
         SELECT 1 FROM pertemuan_tutor pt JOIN users u ON u.id = pt.tutor_id
-        WHERE pt.pertemuan_id = p.id AND u.nama ILIKE '%' || $5::text || '%'
+        WHERE pt.pertemuan_id = p.id AND u.nama ILIKE '%' || $6::text || '%'
     ))
 `
 
@@ -174,6 +181,7 @@ type CountPertemuanParams struct {
 	TanggalSampai pgtype.Date `json:"tanggal_sampai"`
 	Status        []string    `json:"status"`
 	MapelID       *int64      `json:"mapel_id"`
+	HonorKosong   bool        `json:"honor_kosong"`
 	Search        *string     `json:"search"`
 }
 
@@ -183,6 +191,7 @@ func (q *Queries) CountPertemuan(ctx context.Context, arg CountPertemuanParams) 
 		arg.TanggalSampai,
 		arg.Status,
 		arg.MapelID,
+		arg.HonorKosong,
 		arg.Search,
 	)
 	var count int64
@@ -226,16 +235,16 @@ RETURNING status, created_at, bagi_hasil_owner
 `
 
 type CreatePertemuanParams struct {
-	ID             uuid.UUID       `json:"id"`
-	MapelID        int64           `json:"mapel_id"`
-	Tanggal        pgtype.Date     `json:"tanggal"`
-	JamMulai       pgtype.Time     `json:"jam_mulai"`
-	DurasiMenit    int16           `json:"durasi_menit"`
-	Lokasi         string          `json:"lokasi"`
-	Catatan        *string         `json:"catatan"`
-	CreatedBy      uuid.UUID       `json:"created_by"`
-	TotalPertemuan decimal.Decimal `json:"total_pertemuan"`
-	BagiHasilTutor decimal.Decimal `json:"bagi_hasil_tutor"`
+	ID             uuid.UUID        `json:"id"`
+	MapelID        int64            `json:"mapel_id"`
+	Tanggal        pgtype.Date      `json:"tanggal"`
+	JamMulai       pgtype.Time      `json:"jam_mulai"`
+	DurasiMenit    int16            `json:"durasi_menit"`
+	Lokasi         string           `json:"lokasi"`
+	Catatan        *string          `json:"catatan"`
+	CreatedBy      uuid.UUID        `json:"created_by"`
+	TotalPertemuan decimal.Decimal  `json:"total_pertemuan"`
+	BagiHasilTutor *decimal.Decimal `json:"bagi_hasil_tutor"`
 }
 
 type CreatePertemuanRow struct {
@@ -286,22 +295,30 @@ func (q *Queries) CreatePertemuanSiswa(ctx context.Context, arg CreatePertemuanS
 
 const createPertemuanTutor = `-- name: CreatePertemuanTutor :exec
 INSERT INTO pertemuan_tutor (id, pertemuan_id, tutor_id, honor)
-SELECT unnest($1::uuid[]), $2::uuid, unnest($3::uuid[]), unnest($4::numeric[])
+SELECT t.id, $1::uuid, t.tutor_id, CASE WHEN t.honor_terisi THEN t.honor END
+FROM (
+    SELECT unnest($2::uuid[]) AS id,
+           unnest($3::uuid[]) AS tutor_id,
+           unnest($4::numeric[]) AS honor,
+           unnest($5::boolean[]) AS honor_terisi
+) AS t
 `
 
 type CreatePertemuanTutorParams struct {
-	Ids         []uuid.UUID       `json:"ids"`
 	PertemuanID uuid.UUID         `json:"pertemuan_id"`
+	Ids         []uuid.UUID       `json:"ids"`
 	TutorIds    []uuid.UUID       `json:"tutor_ids"`
 	Honor       []decimal.Decimal `json:"honor"`
+	HonorTerisi []bool            `json:"honor_terisi"`
 }
 
 func (q *Queries) CreatePertemuanTutor(ctx context.Context, arg CreatePertemuanTutorParams) error {
 	_, err := q.db.Exec(ctx, createPertemuanTutor,
-		arg.Ids,
 		arg.PertemuanID,
+		arg.Ids,
 		arg.TutorIds,
 		arg.Honor,
+		arg.HonorTerisi,
 	)
 	return err
 }
@@ -380,7 +397,7 @@ type GetPertemuanRow struct {
 	Lokasi         *string             `json:"lokasi"`
 	Catatan        *string             `json:"catatan"`
 	TotalPertemuan decimal.Decimal     `json:"total_pertemuan"`
-	BagiHasilTutor decimal.Decimal     `json:"bagi_hasil_tutor"`
+	BagiHasilTutor *decimal.Decimal    `json:"bagi_hasil_tutor"`
 	BagiHasilOwner *decimal.Decimal    `json:"bagi_hasil_owner"`
 	CreatedBy      *uuid.UUID          `json:"created_by"`
 	NamaPembuat    *string             `json:"nama_pembuat"`
@@ -551,13 +568,13 @@ type GetPertemuanTutorUntukUbahParams struct {
 }
 
 type GetPertemuanTutorUntukUbahRow struct {
-	ID             uuid.UUID       `json:"id"`
-	Nama           string          `json:"nama"`
-	Honor          decimal.Decimal `json:"honor"`
-	HonorTambahan  decimal.Decimal `json:"honor_tambahan"`
-	TotalPertemuan decimal.Decimal `json:"total_pertemuan"`
-	SudahDiproses  bool            `json:"sudah_diproses"`
-	TotalHonorLain decimal.Decimal `json:"total_honor_lain"`
+	ID             uuid.UUID        `json:"id"`
+	Nama           string           `json:"nama"`
+	Honor          *decimal.Decimal `json:"honor"`
+	HonorTambahan  decimal.Decimal  `json:"honor_tambahan"`
+	TotalPertemuan decimal.Decimal  `json:"total_pertemuan"`
+	SudahDiproses  bool             `json:"sudah_diproses"`
+	TotalHonorLain decimal.Decimal  `json:"total_honor_lain"`
 }
 
 func (q *Queries) GetPertemuanTutorUntukUbah(ctx context.Context, arg GetPertemuanTutorUntukUbahParams) (GetPertemuanTutorUntukUbahRow, error) {
@@ -724,13 +741,26 @@ func (q *Queries) HitungDokumentasiPertemuan(ctx context.Context, pertemuanID uu
 const hitungRingkasanPertemuan = `-- name: HitungRingkasanPertemuan :exec
 UPDATE pertemuan p SET
     total_pertemuan  = COALESCE((SELECT SUM(ps.tarif + ps.biaya_tambahan) FROM pertemuan_siswa ps WHERE ps.pertemuan_id = p.id AND ps.is_hadir), 0),
-    bagi_hasil_tutor = COALESCE((SELECT SUM(pt.total_honor) FROM pertemuan_tutor pt WHERE pt.pertemuan_id = p.id), 0)
+    bagi_hasil_tutor = (SELECT CASE WHEN COUNT(pt.honor) = COUNT(*) THEN COALESCE(SUM(pt.total_honor), 0) END FROM pertemuan_tutor pt WHERE pt.pertemuan_id = p.id)
 WHERE p.id = $1::uuid
 `
 
 func (q *Queries) HitungRingkasanPertemuan(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, hitungRingkasanPertemuan, id)
 	return err
+}
+
+const jumlahHonorPertemuan = `-- name: JumlahHonorPertemuan :one
+SELECT COALESCE(SUM(total_honor), 0)::numeric AS jumlah
+FROM pertemuan_tutor
+WHERE pertemuan_id = $1
+`
+
+func (q *Queries) JumlahHonorPertemuan(ctx context.Context, pertemuanID uuid.UUID) (decimal.Decimal, error) {
+	row := q.db.QueryRow(ctx, jumlahHonorPertemuan, pertemuanID)
+	var jumlah decimal.Decimal
+	err := row.Scan(&jumlah)
+	return jumlah, err
 }
 
 const listDokumentasiPertemuan = `-- name: ListDokumentasiPertemuan :many
@@ -865,6 +895,74 @@ func (q *Queries) ListMateriUntukPertemuan(ctx context.Context, arg ListMateriUn
 	return items, nil
 }
 
+const listNicknameSiswaPertemuan = `-- name: ListNicknameSiswaPertemuan :many
+SELECT s.nickname
+FROM pertemuan_siswa ps
+JOIN siswa s ON s.id = ps.siswa_id
+WHERE ps.pertemuan_id = $1
+ORDER BY LOWER(s.nickname), s.id
+`
+
+func (q *Queries) ListNicknameSiswaPertemuan(ctx context.Context, pertemuanID uuid.UUID) ([]string, error) {
+	rows, err := q.db.Query(ctx, listNicknameSiswaPertemuan, pertemuanID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var nickname string
+		if err := rows.Scan(&nickname); err != nil {
+			return nil, err
+		}
+		items = append(items, nickname)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPenerimaEmailPertemuan = `-- name: ListPenerimaEmailPertemuan :many
+SELECT u.id, u.nickname, u.email, u.role
+FROM pertemuan_tutor pt
+JOIN users u ON u.id = pt.tutor_id
+WHERE pt.pertemuan_id = $1 AND u.is_active
+ORDER BY LOWER(u.nama), u.id
+`
+
+type ListPenerimaEmailPertemuanRow struct {
+	ID       uuid.UUID `json:"id"`
+	Nickname string    `json:"nickname"`
+	Email    string    `json:"email"`
+	Role     RoleEnum  `json:"role"`
+}
+
+func (q *Queries) ListPenerimaEmailPertemuan(ctx context.Context, pertemuanID uuid.UUID) ([]ListPenerimaEmailPertemuanRow, error) {
+	rows, err := q.db.Query(ctx, listPenerimaEmailPertemuan, pertemuanID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPenerimaEmailPertemuanRow{}
+	for rows.Next() {
+		var i ListPenerimaEmailPertemuanRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Nickname,
+			&i.Email,
+			&i.Role,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPertemuan = `-- name: ListPertemuan :many
 SELECT p.id, p.status, p.catatan, p.mapel_id, m.nama_mapel, p.lokasi, p.tanggal, p.jam_mulai, p.durasi_menit
 FROM pertemuan p
@@ -873,25 +971,26 @@ WHERE ($1::date IS NULL OR p.tanggal >= $1::date)
   AND ($2::date IS NULL OR p.tanggal <= $2::date)
   AND ($3::text[] IS NULL OR p.status::text = ANY($3::text[]))
   AND ($4::bigint IS NULL OR p.mapel_id = $4::bigint)
-  AND ($5::text IS NULL
-    OR m.nama_mapel ILIKE '%' || $5::text || '%'
+  AND (NOT $5::boolean OR (p.bagi_hasil_tutor IS NULL AND p.status <> 'batal'))
+  AND ($6::text IS NULL
+    OR m.nama_mapel ILIKE '%' || $6::text || '%'
     OR EXISTS (
         SELECT 1 FROM pertemuan_siswa ps JOIN siswa s ON s.id = ps.siswa_id
-        WHERE ps.pertemuan_id = p.id AND s.nama_siswa ILIKE '%' || $5::text || '%'
+        WHERE ps.pertemuan_id = p.id AND s.nama_siswa ILIKE '%' || $6::text || '%'
     )
     OR EXISTS (
         SELECT 1 FROM pertemuan_tutor pt JOIN users u ON u.id = pt.tutor_id
-        WHERE pt.pertemuan_id = p.id AND u.nama ILIKE '%' || $5::text || '%'
+        WHERE pt.pertemuan_id = p.id AND u.nama ILIKE '%' || $6::text || '%'
     ))
 ORDER BY
-    CASE WHEN $6::boolean THEN p.tanggal END ASC,
-    CASE WHEN $6::boolean THEN p.jam_mulai END ASC,
-    CASE WHEN $6::boolean THEN p.created_at END ASC,
-    CASE WHEN NOT $6::boolean THEN p.tanggal END DESC,
-    CASE WHEN NOT $6::boolean THEN p.jam_mulai END DESC,
-    CASE WHEN NOT $6::boolean THEN p.created_at END DESC,
+    CASE WHEN $7::boolean THEN p.tanggal END ASC,
+    CASE WHEN $7::boolean THEN p.jam_mulai END ASC,
+    CASE WHEN $7::boolean THEN p.created_at END ASC,
+    CASE WHEN NOT $7::boolean THEN p.tanggal END DESC,
+    CASE WHEN NOT $7::boolean THEN p.jam_mulai END DESC,
+    CASE WHEN NOT $7::boolean THEN p.created_at END DESC,
     p.id
-LIMIT $8 OFFSET $7
+LIMIT $9 OFFSET $8
 `
 
 type ListPertemuanParams struct {
@@ -899,6 +998,7 @@ type ListPertemuanParams struct {
 	TanggalSampai pgtype.Date `json:"tanggal_sampai"`
 	Status        []string    `json:"status"`
 	MapelID       *int64      `json:"mapel_id"`
+	HonorKosong   bool        `json:"honor_kosong"`
 	Search        *string     `json:"search"`
 	UrutanAsc     bool        `json:"urutan_asc"`
 	Off           int32       `json:"off"`
@@ -923,6 +1023,7 @@ func (q *Queries) ListPertemuan(ctx context.Context, arg ListPertemuanParams) ([
 		arg.TanggalSampai,
 		arg.Status,
 		arg.MapelID,
+		arg.HonorKosong,
 		arg.Search,
 		arg.UrutanAsc,
 		arg.Off,
@@ -991,7 +1092,7 @@ func (q *Queries) ListSiswaByPertemuan(ctx context.Context, ids []uuid.UUID) ([]
 }
 
 const listSiswaDetailPertemuan = `-- name: ListSiswaDetailPertemuan :many
-SELECT ps.id, ps.siswa_id, s.nama_siswa, ps.is_hadir, ps.tarif, ps.biaya_tambahan, ps.catatan
+SELECT ps.id, ps.siswa_id, s.nama_siswa, s.jenjang_id, ps.is_hadir, ps.durasi_tambahan, ps.tarif, ps.biaya_tambahan, ps.catatan
 FROM pertemuan_siswa ps
 JOIN siswa s ON s.id = ps.siswa_id
 WHERE ps.pertemuan_id = $1
@@ -999,13 +1100,15 @@ ORDER BY LOWER(s.nama_siswa), s.id
 `
 
 type ListSiswaDetailPertemuanRow struct {
-	ID            uuid.UUID       `json:"id"`
-	SiswaID       uuid.UUID       `json:"siswa_id"`
-	NamaSiswa     string          `json:"nama_siswa"`
-	IsHadir       bool            `json:"is_hadir"`
-	Tarif         decimal.Decimal `json:"tarif"`
-	BiayaTambahan decimal.Decimal `json:"biaya_tambahan"`
-	Catatan       *string         `json:"catatan"`
+	ID             uuid.UUID       `json:"id"`
+	SiswaID        uuid.UUID       `json:"siswa_id"`
+	NamaSiswa      string          `json:"nama_siswa"`
+	JenjangID      int64           `json:"jenjang_id"`
+	IsHadir        bool            `json:"is_hadir"`
+	DurasiTambahan int16           `json:"durasi_tambahan"`
+	Tarif          decimal.Decimal `json:"tarif"`
+	BiayaTambahan  decimal.Decimal `json:"biaya_tambahan"`
+	Catatan        *string         `json:"catatan"`
 }
 
 func (q *Queries) ListSiswaDetailPertemuan(ctx context.Context, pertemuanID uuid.UUID) ([]ListSiswaDetailPertemuanRow, error) {
@@ -1021,7 +1124,9 @@ func (q *Queries) ListSiswaDetailPertemuan(ctx context.Context, pertemuanID uuid
 			&i.ID,
 			&i.SiswaID,
 			&i.NamaSiswa,
+			&i.JenjangID,
 			&i.IsHadir,
+			&i.DurasiTambahan,
 			&i.Tarif,
 			&i.BiayaTambahan,
 			&i.Catatan,
@@ -1106,7 +1211,7 @@ type ListTutorDetailPertemuanRow struct {
 	ID            uuid.UUID        `json:"id"`
 	TutorID       uuid.UUID        `json:"tutor_id"`
 	Nama          string           `json:"nama"`
-	Honor         decimal.Decimal  `json:"honor"`
+	Honor         *decimal.Decimal `json:"honor"`
 	HonorTambahan decimal.Decimal  `json:"honor_tambahan"`
 	TotalHonor    *decimal.Decimal `json:"total_honor"`
 }
@@ -1182,7 +1287,7 @@ func (q *Queries) LockPertemuanUntukMateri(ctx context.Context, id uuid.UUID) (L
 }
 
 const lockPertemuanUntukUbah = `-- name: LockPertemuanUntukUbah :one
-SELECT mapel_id, status, tanggal, jam_mulai, durasi_menit, total_pertemuan, bagi_hasil_tutor
+SELECT mapel_id, status, tanggal, jam_mulai, durasi_menit, total_pertemuan
 FROM pertemuan
 WHERE id = $1
 FOR NO KEY UPDATE
@@ -1195,7 +1300,6 @@ type LockPertemuanUntukUbahRow struct {
 	JamMulai       pgtype.Time         `json:"jam_mulai"`
 	DurasiMenit    int16               `json:"durasi_menit"`
 	TotalPertemuan decimal.Decimal     `json:"total_pertemuan"`
-	BagiHasilTutor decimal.Decimal     `json:"bagi_hasil_tutor"`
 }
 
 func (q *Queries) LockPertemuanUntukUbah(ctx context.Context, id uuid.UUID) (LockPertemuanUntukUbahRow, error) {
@@ -1208,7 +1312,6 @@ func (q *Queries) LockPertemuanUntukUbah(ctx context.Context, id uuid.UUID) (Loc
 		&i.JamMulai,
 		&i.DurasiMenit,
 		&i.TotalPertemuan,
-		&i.BagiHasilTutor,
 	)
 	return i, err
 }
@@ -1259,6 +1362,35 @@ func (q *Queries) LockSiswaPertemuan(ctx context.Context, arg LockSiswaPertemuan
 	return items, nil
 }
 
+const lockSiswaTerdaftarPertemuan = `-- name: LockSiswaTerdaftarPertemuan :many
+SELECT s.id
+FROM siswa s
+JOIN pertemuan_siswa ps ON ps.siswa_id = s.id
+WHERE ps.pertemuan_id = $1::uuid
+ORDER BY s.id
+FOR NO KEY UPDATE OF s
+`
+
+func (q *Queries) LockSiswaTerdaftarPertemuan(ctx context.Context, pertemuanID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, lockSiswaTerdaftarPertemuan, pertemuanID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockTutorPertemuan = `-- name: LockTutorPertemuan :many
 SELECT u.id, u.nama
 FROM users u
@@ -1298,6 +1430,35 @@ func (q *Queries) LockTutorPertemuan(ctx context.Context, arg LockTutorPertemuan
 	return items, nil
 }
 
+const lockTutorTerdaftarPertemuan = `-- name: LockTutorTerdaftarPertemuan :many
+SELECT u.id
+FROM users u
+JOIN pertemuan_tutor pt ON pt.tutor_id = u.id
+WHERE pt.pertemuan_id = $1::uuid
+ORDER BY u.id
+FOR NO KEY UPDATE OF u
+`
+
+func (q *Queries) LockTutorTerdaftarPertemuan(ctx context.Context, pertemuanID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, lockTutorTerdaftarPertemuan, pertemuanID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const materiDipakaiPenilaianPertemuan = `-- name: MateriDipakaiPenilaianPertemuan :one
 SELECT mt.topik
 FROM komponen_penilaian kp
@@ -1322,15 +1483,6 @@ func (q *Queries) MateriDipakaiPenilaianPertemuan(ctx context.Context, arg Mater
 	return topik, err
 }
 
-const resetAbsensiPertemuan = `-- name: ResetAbsensiPertemuan :exec
-UPDATE pertemuan SET absensi_at = NULL WHERE id = $1
-`
-
-func (q *Queries) ResetAbsensiPertemuan(ctx context.Context, id uuid.UUID) error {
-	_, err := q.db.Exec(ctx, resetAbsensiPertemuan, id)
-	return err
-}
-
 const tambahMateriPertemuan = `-- name: TambahMateriPertemuan :exec
 INSERT INTO pertemuan_materi (pertemuan_id, materi_id, mapel_id, urutan)
 SELECT $1::uuid, unnest($2::bigint[]), $3::bigint, unnest($4::smallint[])
@@ -1349,6 +1501,39 @@ func (q *Queries) TambahMateriPertemuan(ctx context.Context, arg TambahMateriPer
 		arg.MateriIds,
 		arg.MapelID,
 		arg.Urutan,
+	)
+	return err
+}
+
+const ubahPertemuan = `-- name: UbahPertemuan :exec
+UPDATE pertemuan p
+SET tanggal = $1::date,
+    jam_mulai = $2::time,
+    durasi_menit = $3::smallint,
+    lokasi = COALESCE($4::varchar, p.lokasi),
+    catatan = CASE WHEN $5::boolean THEN $6::text ELSE p.catatan END
+WHERE p.id = $7::uuid
+`
+
+type UbahPertemuanParams struct {
+	Tanggal     pgtype.Date `json:"tanggal"`
+	JamMulai    pgtype.Time `json:"jam_mulai"`
+	DurasiMenit int16       `json:"durasi_menit"`
+	Lokasi      *string     `json:"lokasi"`
+	SetCatatan  bool        `json:"set_catatan"`
+	Catatan     *string     `json:"catatan"`
+	ID          uuid.UUID   `json:"id"`
+}
+
+func (q *Queries) UbahPertemuan(ctx context.Context, arg UbahPertemuanParams) error {
+	_, err := q.db.Exec(ctx, ubahPertemuan,
+		arg.Tanggal,
+		arg.JamMulai,
+		arg.DurasiMenit,
+		arg.Lokasi,
+		arg.SetCatatan,
+		arg.Catatan,
+		arg.ID,
 	)
 	return err
 }
@@ -1387,11 +1572,11 @@ WHERE pt.id = $5::uuid
 `
 
 type UbahPertemuanTutorParams struct {
-	SetHonor         bool            `json:"set_honor"`
-	Honor            decimal.Decimal `json:"honor"`
-	SetHonorTambahan bool            `json:"set_honor_tambahan"`
-	HonorTambahan    decimal.Decimal `json:"honor_tambahan"`
-	ID               uuid.UUID       `json:"id"`
+	SetHonor         bool             `json:"set_honor"`
+	Honor            *decimal.Decimal `json:"honor"`
+	SetHonorTambahan bool             `json:"set_honor_tambahan"`
+	HonorTambahan    decimal.Decimal  `json:"honor_tambahan"`
+	ID               uuid.UUID        `json:"id"`
 }
 
 func (q *Queries) UbahPertemuanTutor(ctx context.Context, arg UbahPertemuanTutorParams) error {

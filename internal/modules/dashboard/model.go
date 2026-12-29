@@ -36,6 +36,7 @@ type SiswaRingkas struct {
 type TindakLanjut struct {
 	PertemuanBelumSelesai int64 `json:"pertemuan_belum_selesai"`
 	PertemuanBelumDitagih int64 `json:"pertemuan_belum_ditagih"`
+	HonorBelumDiisi       int64 `json:"honor_belum_diisi"`
 	HonorBelumDiproses    int64 `json:"honor_belum_diproses"`
 	TagihanDraft          int64 `json:"tagihan_draft"`
 	HonorDraft            int64 `json:"honor_draft"`

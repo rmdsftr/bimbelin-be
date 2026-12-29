@@ -27,11 +27,12 @@ import (
 	"bimbelin/internal/platform/middleware/recovery"
 	"bimbelin/internal/platform/middleware/requestid"
 	"bimbelin/internal/sources/ai"
+	"bimbelin/internal/sources/mailer"
 	"bimbelin/internal/sources/oauth"
 	"bimbelin/internal/sources/storage"
 )
 
-func New(db *pgxpool.Pool, rdb *redis.Client, cfg config.Config) http.Handler {
+func New(db *pgxpool.Pool, rdb *redis.Client, cfg config.Config, email *mailer.Resend) http.Handler {
 	q := sqlc.New(db)
 
 	auth.SetCookieSecure(cfg.Auth.CookieSecure)
@@ -39,15 +40,15 @@ func New(db *pgxpool.Pool, rdb *redis.Client, cfg config.Config) http.Handler {
 	r2 := storage.NewR2(cfg.Cloudflare)
 	l := newLimits(ratelimit.New(rdb), ratelimit.PerIP(cfg.Server.TrustedProxies))
 
-	userSvc := users.NewService(users.NewRepository(db, q, r2))
-	akunSvc := akun.NewService(akun.NewRepository(db, q), tokens, userSvc, oauth.NewGoogle(cfg.Google), l.password)
+	userSvc := users.NewService(users.NewRepository(db, q, r2), email)
+	akunSvc := akun.NewService(akun.NewRepository(db, q), tokens, userSvc, oauth.NewGoogle(cfg.Google), l.password, email)
 	masterSvc := master.NewService(master.NewRepository(db, q))
 	siswaSvc := siswa.NewService(siswa.NewRepository(db, q))
 	tutoringSvc := tutoring.NewService(tutoring.NewRepository(db, q))
-	pertemuanSvc := pertemuan.NewService(pertemuan.NewRepository(db, q), r2)
+	pertemuanSvc := pertemuan.NewService(pertemuan.NewRepository(db, q), r2, email)
 	penilaianSvc := penilaian.NewService(penilaian.NewRepository(db, q))
 	tagihanSvc := tagihan.NewService(tagihan.NewRepository(db, q))
-	honorSvc := honor.NewService(honor.NewRepository(db, q))
+	honorSvc := honor.NewService(honor.NewRepository(db, q), email)
 	laporanSvc := laporan.NewService(laporan.NewRepository(db, q), ai.NewGemini(cfg.AI))
 	dashboardSvc := dashboard.NewService(dashboard.NewRepository(q))
 

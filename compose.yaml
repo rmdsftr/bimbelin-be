@@ -54,7 +54,7 @@ services:
     <<: *default
     build: .
     env_file: .env
-    stop_grace_period: 15s
+    stop_grace_period: 30s
     networks:
       - web
       - data

@@ -12,6 +12,29 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countCalonSiswaByTutor = `-- name: CountCalonSiswaByTutor :one
+SELECT COUNT(*)
+FROM mapel_tutor tm
+JOIN mapel m ON m.id = tm.mapel_id
+JOIN tarif_siswa ts ON ts.mapel_id = m.id
+JOIN siswa s ON s.id = ts.siswa_id AND s.jenjang_id = ts.jenjang_id
+WHERE tm.user_id = $1::uuid AND m.id = $2::bigint AND m.is_active AND s.is_active
+  AND ($3::text IS NULL OR s.nama_siswa ILIKE '%' || $3::text || '%')
+`
+
+type CountCalonSiswaByTutorParams struct {
+	TutorID uuid.UUID `json:"tutor_id"`
+	MapelID int64     `json:"mapel_id"`
+	Search  *string   `json:"search"`
+}
+
+func (q *Queries) CountCalonSiswaByTutor(ctx context.Context, arg CountCalonSiswaByTutorParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countCalonSiswaByTutor, arg.TutorID, arg.MapelID, arg.Search)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countMapelByTutor = `-- name: CountMapelByTutor :one
 SELECT COUNT(*)
 FROM mapel_tutor tm
@@ -171,6 +194,69 @@ func (q *Queries) HapusTutorMapel(ctx context.Context, arg HapusTutorMapelParams
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const listCalonSiswaByTutor = `-- name: ListCalonSiswaByTutor :many
+SELECT s.id, s.nama_siswa, s.kelas, s.jenjang_id, j.nama_jenjang, j.default_durasi_menit
+FROM mapel_tutor tm
+JOIN mapel m ON m.id = tm.mapel_id
+JOIN tarif_siswa ts ON ts.mapel_id = m.id
+JOIN siswa s ON s.id = ts.siswa_id AND s.jenjang_id = ts.jenjang_id
+JOIN jenjang j ON j.id = s.jenjang_id
+WHERE tm.user_id = $1::uuid AND m.id = $2::bigint AND m.is_active AND s.is_active
+  AND ($3::text IS NULL OR s.nama_siswa ILIKE '%' || $3::text || '%')
+ORDER BY LOWER(s.nama_siswa), s.id
+LIMIT $5 OFFSET $4
+`
+
+type ListCalonSiswaByTutorParams struct {
+	TutorID uuid.UUID `json:"tutor_id"`
+	MapelID int64     `json:"mapel_id"`
+	Search  *string   `json:"search"`
+	Off     int32     `json:"off"`
+	Lim     int32     `json:"lim"`
+}
+
+type ListCalonSiswaByTutorRow struct {
+	ID                 uuid.UUID `json:"id"`
+	NamaSiswa          string    `json:"nama_siswa"`
+	Kelas              int16     `json:"kelas"`
+	JenjangID          int64     `json:"jenjang_id"`
+	NamaJenjang        string    `json:"nama_jenjang"`
+	DefaultDurasiMenit *int16    `json:"default_durasi_menit"`
+}
+
+func (q *Queries) ListCalonSiswaByTutor(ctx context.Context, arg ListCalonSiswaByTutorParams) ([]ListCalonSiswaByTutorRow, error) {
+	rows, err := q.db.Query(ctx, listCalonSiswaByTutor,
+		arg.TutorID,
+		arg.MapelID,
+		arg.Search,
+		arg.Off,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCalonSiswaByTutorRow{}
+	for rows.Next() {
+		var i ListCalonSiswaByTutorRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.NamaSiswa,
+			&i.Kelas,
+			&i.JenjangID,
+			&i.NamaJenjang,
+			&i.DefaultDurasiMenit,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listMapelBySiswaTutor = `-- name: ListMapelBySiswaTutor :many

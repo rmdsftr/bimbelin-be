@@ -43,6 +43,13 @@ type PertemuanTutorFilter struct {
 	Paging        pagination.Params
 }
 
+type CalonSiswaFilter struct {
+	TutorID uuid.UUID
+	MapelID int64
+	Search  *string
+	Paging  pagination.Params
+}
+
 type SiswaTutorFilter struct {
 	TutorID uuid.UUID
 	Search  *string

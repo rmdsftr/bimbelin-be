@@ -178,6 +178,7 @@ SELECT
      JOIN users u ON u.id = pt.tutor_id
      WHERE u.role = 'owner'
        AND p.status = 'selesai'
+       AND p.bagi_hasil_tutor IS NOT NULL
        AND p.tanggal >= $1::date AND p.tanggal < $2::date), 0)::numeric AS honor_owner,
     COALESCE((SELECT SUM(v.sisa)
      FROM v_tagihan_status v
@@ -265,10 +266,13 @@ SELECT
      WHERE p.status = 'selesai'
        AND ps.is_hadir
        AND NOT EXISTS (SELECT 1 FROM tagihan_item ti WHERE ti.pertemuan_siswa_id = ps.id)) AS pertemuan_belum_ditagih,
+    (SELECT COUNT(*) FROM pertemuan p
+     WHERE p.status <> 'batal' AND p.bagi_hasil_tutor IS NULL) AS honor_belum_diisi,
     (SELECT COUNT(DISTINCT pt.pertemuan_id)
      FROM pertemuan_tutor pt
      JOIN pertemuan p ON p.id = pt.pertemuan_id
      WHERE p.status = 'selesai'
+       AND pt.honor IS NOT NULL
        AND NOT EXISTS (SELECT 1 FROM honor_item hi WHERE hi.pertemuan_tutor_id = pt.id)) AS honor_belum_diproses,
     (SELECT COUNT(*) FROM tagihan t WHERE t.status = 'draft') AS tagihan_draft,
     (SELECT COUNT(*) FROM honor h WHERE h.status = 'draft') AS honor_draft
@@ -277,6 +281,7 @@ SELECT
 type DashboardTindakLanjutRow struct {
 	PertemuanBelumSelesai int64 `json:"pertemuan_belum_selesai"`
 	PertemuanBelumDitagih int64 `json:"pertemuan_belum_ditagih"`
+	HonorBelumDiisi       int64 `json:"honor_belum_diisi"`
 	HonorBelumDiproses    int64 `json:"honor_belum_diproses"`
 	TagihanDraft          int64 `json:"tagihan_draft"`
 	HonorDraft            int64 `json:"honor_draft"`
@@ -288,6 +293,7 @@ func (q *Queries) DashboardTindakLanjut(ctx context.Context, hariIni pgtype.Date
 	err := row.Scan(
 		&i.PertemuanBelumSelesai,
 		&i.PertemuanBelumDitagih,
+		&i.HonorBelumDiisi,
 		&i.HonorBelumDiproses,
 		&i.TagihanDraft,
 		&i.HonorDraft,

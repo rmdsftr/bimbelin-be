@@ -12,8 +12,10 @@ import (
 
 type tutorRepository interface {
 	LockCalonTutor(ctx context.Context, mapelID int64, ids []uuid.UUID) ([]CalonTutor, error)
-	CariBentrokTutor(ctx context.Context, ids []uuid.UUID, j JadwalPertemuan) (BentrokJadwal, bool, error)
+	LockTutorTerdaftar(ctx context.Context, pertemuanID uuid.UUID) ([]uuid.UUID, error)
+	CariBentrokTutor(ctx context.Context, kecuali uuid.UUID, ids []uuid.UUID, j JadwalPertemuan) (BentrokJadwal, bool, error)
 	ListTutorID(ctx context.Context, pertemuanID uuid.UUID) ([]uuid.UUID, error)
+	JumlahHonor(ctx context.Context, pertemuanID uuid.UUID) (decimal.Decimal, error)
 	TambahTutor(ctx context.Context, pertemuanID uuid.UUID, tutor []TutorBaru) error
 	GetTutorUntukUbah(ctx context.Context, pertemuanID, tutorID uuid.UUID) (TutorUntukUbah, error)
 	UbahTutor(ctx context.Context, t TutorUntukUbah, u UbahTutor) error
@@ -22,8 +24,9 @@ type tutorRepository interface {
 	HapusTutor(ctx context.Context, t TutorUntukHapus) error
 }
 
-func (s *Service) TambahTutorPertemuan(ctx context.Context, id uuid.UUID, baru []NewTutor) (DataDetail, error) {
-	return s.ubahPertemuan(ctx, "tambah tutor pertemuan", id, func(tx repository, p PertemuanTerkunci) error {
+func (s *Service) TambahTutorPertemuan(ctx context.Context, a identity.Actor, id uuid.UUID, baru []NewTutor) (DataDetail, error) {
+	var untukEmail PertemuanEmail
+	detail, err := s.ubahPertemuan(ctx, "tambah tutor pertemuan", id, func(tx repository, p PertemuanTerkunci) error {
 		if err := cekMasihTerjadwal(p.Status); err != nil {
 			return err
 		}
@@ -44,18 +47,33 @@ func (s *Service) TambahTutorPertemuan(ctx context.Context, id uuid.UUID, baru [
 		if len(terdaftar)+len(tutor) > maksTutor {
 			return ErrTutorMelebihiBatas
 		}
-		if err := cekTotalHonor(p.BagiHasilTutor.Add(jumlahHonor(tutor)), p.TotalPertemuan); err != nil {
-			return err
+		if honorBaru := jumlahHonor(tutor); honorBaru.IsPositive() {
+			honorTerisi, err := tx.JumlahHonor(ctx, id)
+			if err != nil {
+				return err
+			}
+			if err := cekTotalHonor(honorTerisi.Add(honorBaru), p.TotalPertemuan); err != nil {
+				return err
+			}
 		}
-		if err := cekBentrokTutor(ctx, tx, tutorIDs, p.JadwalPertemuan); err != nil {
+		if err := cekBentrokTutor(ctx, tx, id, tutorIDs, p.JadwalPertemuan); err != nil {
 			return err
 		}
 
 		if err := tx.TambahTutor(ctx, id, tutor); err != nil {
 			return err
 		}
+		if untukEmail, err = tx.GetPertemuanEmail(ctx, id); err != nil {
+			return err
+		}
 		return tx.HitungRingkasan(ctx, id)
 	})
+	if err != nil {
+		return DataDetail{}, err
+	}
+
+	s.emailJadwalBaru(untukEmail, idTutor(baru), a.UserID)
+	return detail, nil
 }
 
 func (s *Service) UbahTutorPertemuan(ctx context.Context, u UbahTutor) (DataDetail, error) {
@@ -82,8 +100,9 @@ func (s *Service) UbahTutorPertemuan(ctx context.Context, u UbahTutor) (DataDeta
 	})
 }
 
-func (s *Service) HapusTutorPertemuan(ctx context.Context, id, tutorID uuid.UUID) (DataDetail, error) {
-	return s.ubahPertemuan(ctx, "hapus tutor pertemuan", id, func(tx repository, p PertemuanTerkunci) error {
+func (s *Service) HapusTutorPertemuan(ctx context.Context, a identity.Actor, id, tutorID uuid.UUID) (DataDetail, error) {
+	var untukEmail PertemuanEmail
+	detail, err := s.ubahPertemuan(ctx, "hapus tutor pertemuan", id, func(tx repository, p PertemuanTerkunci) error {
 		if err := cekMasihTerjadwal(p.Status); err != nil {
 			return err
 		}
@@ -102,6 +121,9 @@ func (s *Service) HapusTutorPertemuan(ctx context.Context, id, tutorID uuid.UUID
 			return ErrTutorTerakhir
 		}
 
+		if untukEmail, err = tx.GetPertemuanEmail(ctx, id); err != nil {
+			return err
+		}
 		if err := tx.HapusPenilaianTutor(ctx, id, tutorID); err != nil {
 			return err
 		}
@@ -110,6 +132,12 @@ func (s *Service) HapusTutorPertemuan(ctx context.Context, id, tutorID uuid.UUID
 		}
 		return tx.HitungRingkasan(ctx, id)
 	})
+	if err != nil {
+		return DataDetail{}, err
+	}
+
+	s.emailTutorDikeluarkan(untukEmail, tutorID, a.UserID)
+	return detail, nil
 }
 
 func idTutor(tutor []NewTutor) []uuid.UUID {
@@ -143,9 +171,19 @@ func pilihTutor(baru []NewTutor, calon []CalonTutor, terdaftar []uuid.UUID) ([]T
 func jumlahHonor(tutor []TutorBaru) decimal.Decimal {
 	total := decimal.Zero
 	for _, t := range tutor {
-		total = total.Add(t.Honor)
+		if t.Honor != nil {
+			total = total.Add(*t.Honor)
+		}
 	}
 	return total
+}
+
+func bagiHasilTutor(tutor []TutorBaru) *decimal.Decimal {
+	if slices.ContainsFunc(tutor, func(t TutorBaru) bool { return t.Honor == nil }) {
+		return nil
+	}
+	total := jumlahHonor(tutor)
+	return &total
 }
 
 func cekHonorTutor(u UbahTutor, t TutorUntukUbah) error {
@@ -157,18 +195,29 @@ func cekHonorTutor(u UbahTutor, t TutorUntukUbah) error {
 	if u.SetHonorTambahan {
 		tambahan = u.HonorTambahan
 	}
+	if honor == nil {
+		if !tambahan.IsZero() {
+			return ErrHonorBelumDiisi
+		}
+		return nil
+	}
+
 	total := honor.Add(tambahan)
 	if total.IsNegative() {
 		return &TotalHonorMinus{Nama: t.Nama}
 	}
-	if total.LessThanOrEqual(t.Honor.Add(t.HonorTambahan)) {
+	lama := t.HonorTambahan
+	if t.Honor != nil {
+		lama = lama.Add(*t.Honor)
+	}
+	if total.LessThanOrEqual(lama) {
 		return nil
 	}
 	return cekTotalHonor(t.TotalHonorLain.Add(total), t.TotalPertemuan)
 }
 
-func cekBentrokTutor(ctx context.Context, tx repository, ids []uuid.UUID, j JadwalPertemuan) error {
-	bentrok, ada, err := tx.CariBentrokTutor(ctx, ids, j)
+func cekBentrokTutor(ctx context.Context, tx repository, pertemuanID uuid.UUID, ids []uuid.UUID, j JadwalPertemuan) error {
+	bentrok, ada, err := tx.CariBentrokTutor(ctx, pertemuanID, ids, j)
 	if err != nil {
 		return err
 	}
@@ -188,6 +237,23 @@ func cekTutorTerdaftar(ctx context.Context, tx repository, a identity.Actor, id 
 	}
 	if !slices.Contains(tutorIDs, a.UserID) {
 		return ErrBukanTutorPertemuan
+	}
+	return nil
+}
+
+func cekSatuSatunyaTutor(ctx context.Context, tx repository, a identity.Actor, id uuid.UUID) error {
+	if a.IsOwner {
+		return nil
+	}
+	tutorIDs, err := tx.ListTutorID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if !slices.Contains(tutorIDs, a.UserID) {
+		return ErrBukanTutorPertemuan
+	}
+	if len(tutorIDs) > 1 {
+		return ErrTutorLebihDariSatu
 	}
 	return nil
 }

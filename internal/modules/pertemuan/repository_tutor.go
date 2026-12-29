@@ -27,9 +27,18 @@ func (r *Repository) LockCalonTutor(ctx context.Context, mapelID int64, ids []uu
 	return tutor, nil
 }
 
-func (r *Repository) CariBentrokTutor(ctx context.Context, ids []uuid.UUID, j JadwalPertemuan) (BentrokJadwal, bool, error) {
+func (r *Repository) LockTutorTerdaftar(ctx context.Context, pertemuanID uuid.UUID) ([]uuid.UUID, error) {
+	ids, err := r.q.LockTutorTerdaftarPertemuan(ctx, pertemuanID)
+	if err != nil {
+		return nil, fmt.Errorf("kunci tutor pertemuan: %w", err)
+	}
+	return ids, nil
+}
+
+func (r *Repository) CariBentrokTutor(ctx context.Context, kecuali uuid.UUID, ids []uuid.UUID, j JadwalPertemuan) (BentrokJadwal, bool, error) {
 	row, err := r.q.CariBentrokTutor(ctx, sqlc.CariBentrokTutorParams{
 		Ids:          ids,
+		Kecuali:      kecuali,
 		Tanggal:      tanggalOpsional(&j.Tanggal),
 		SelesaiMenit: int32(j.MulaiMenit + int(j.DurasiMenit)),
 		MulaiMenit:   int32(j.MulaiMenit),
@@ -70,17 +79,31 @@ func (r *Repository) ListTutor(ctx context.Context, pertemuanID uuid.UUID) ([]Da
 	return tutor, nil
 }
 
+func (r *Repository) JumlahHonor(ctx context.Context, pertemuanID uuid.UUID) (decimal.Decimal, error) {
+	jumlah, err := r.q.JumlahHonorPertemuan(ctx, pertemuanID)
+	if err != nil {
+		return decimal.Zero, fmt.Errorf("jumlah honor pertemuan: %w", err)
+	}
+	return jumlah, nil
+}
+
 func (r *Repository) TambahTutor(ctx context.Context, pertemuanID uuid.UUID, tutor []TutorBaru) error {
 	params := sqlc.CreatePertemuanTutorParams{
 		Ids:         make([]uuid.UUID, 0, len(tutor)),
 		PertemuanID: pertemuanID,
 		TutorIds:    make([]uuid.UUID, 0, len(tutor)),
 		Honor:       make([]decimal.Decimal, 0, len(tutor)),
+		HonorTerisi: make([]bool, 0, len(tutor)),
 	}
 	for _, t := range tutor {
 		params.Ids = append(params.Ids, t.ID)
 		params.TutorIds = append(params.TutorIds, t.TutorID)
-		params.Honor = append(params.Honor, t.Honor)
+		honor := decimal.Zero
+		if t.Honor != nil {
+			honor = *t.Honor
+		}
+		params.Honor = append(params.Honor, honor)
+		params.HonorTerisi = append(params.HonorTerisi, t.Honor != nil)
 	}
 	if err := r.q.CreatePertemuanTutor(ctx, params); err != nil {
 		return fmt.Errorf("simpan tutor pertemuan: %w", err)

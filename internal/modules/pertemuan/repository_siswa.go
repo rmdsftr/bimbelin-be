@@ -27,9 +27,18 @@ func (r *Repository) LockCalonSiswa(ctx context.Context, mapelID int64, ids []uu
 	return siswa, nil
 }
 
-func (r *Repository) CariBentrokSiswa(ctx context.Context, ids []uuid.UUID, j JadwalPertemuan) (BentrokJadwal, bool, error) {
+func (r *Repository) LockSiswaTerdaftar(ctx context.Context, pertemuanID uuid.UUID) ([]uuid.UUID, error) {
+	ids, err := r.q.LockSiswaTerdaftarPertemuan(ctx, pertemuanID)
+	if err != nil {
+		return nil, fmt.Errorf("kunci siswa pertemuan: %w", err)
+	}
+	return ids, nil
+}
+
+func (r *Repository) CariBentrokSiswa(ctx context.Context, kecuali uuid.UUID, ids []uuid.UUID, j JadwalPertemuan) (BentrokJadwal, bool, error) {
 	row, err := r.q.CariBentrokSiswa(ctx, sqlc.CariBentrokSiswaParams{
 		Ids:          ids,
+		Kecuali:      kecuali,
 		Tanggal:      tanggalOpsional(&j.Tanggal),
 		SelesaiMenit: int32(j.MulaiMenit + int(j.DurasiMenit)),
 		MulaiMenit:   int32(j.MulaiMenit),
@@ -59,13 +68,15 @@ func (r *Repository) ListSiswa(ctx context.Context, pertemuanID uuid.UUID) ([]Da
 	siswa := make([]DataSiswa, 0, len(rows))
 	for _, row := range rows {
 		siswa = append(siswa, DataSiswa{
-			ID:            row.ID,
-			SiswaID:       row.SiswaID,
-			Nama:          row.NamaSiswa,
-			Hadir:         row.IsHadir,
-			Tarif:         row.Tarif,
-			BiayaTambahan: row.BiayaTambahan,
-			Catatan:       row.Catatan,
+			ID:             row.ID,
+			SiswaID:        row.SiswaID,
+			Nama:           row.NamaSiswa,
+			JenjangID:      row.JenjangID,
+			Hadir:          row.IsHadir,
+			DurasiTambahan: row.DurasiTambahan,
+			Tarif:          row.Tarif,
+			BiayaTambahan:  row.BiayaTambahan,
+			Catatan:        row.Catatan,
 		})
 	}
 	return siswa, nil

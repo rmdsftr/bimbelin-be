@@ -52,6 +52,25 @@ func (r *Repository) CariMateriDipakaiPenilaian(ctx context.Context, pertemuanID
 	return topik, true, nil
 }
 
+func (r *Repository) BuatMateri(ctx context.Context, mapelID int64, m MateriBaru) (int64, error) {
+	id, err := r.q.CreateMateri(ctx, sqlc.CreateMateriParams{
+		MapelID:   mapelID,
+		JenjangID: m.JenjangID,
+		Topik:     m.Topik,
+		Deskripsi: m.Deskripsi,
+	})
+	if melanggarConstraint(err, "23505", "materi_mapel_jenjang_topik_lower_key") {
+		return 0, &MateriSudahAda{Topik: m.Topik}
+	}
+	if melanggarConstraint(err, "23503", "materi_jenjang_id_fkey") {
+		return 0, ErrJenjangTidakDitemukan
+	}
+	if err != nil {
+		return 0, fmt.Errorf("buat materi baru: %w", err)
+	}
+	return id, nil
+}
+
 func (r *Repository) GantiMateri(ctx context.Context, pertemuanID uuid.UUID, mapelID int64, ids []int64) error {
 	if err := r.q.HapusMateriPertemuan(ctx, pertemuanID); err != nil {
 		return fmt.Errorf("hapus materi pertemuan lama: %w", err)

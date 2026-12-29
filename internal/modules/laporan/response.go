@@ -31,6 +31,17 @@ type PertemuanLaporan struct {
 	Tanggal          string    `json:"tanggal"`
 	JamMulai         string    `json:"jam_mulai"`
 	JamSelesai       string    `json:"jam_selesai"`
+	RataNilai        *int32    `json:"rata_nilai"`
+}
+
+type NilaiPertemuan struct {
+	PertemuanSiswaID uuid.UUID `json:"pertemuan_siswa_id"`
+	Tanggal          string    `json:"tanggal"`
+	RataNilai        *int32    `json:"rata_nilai"`
+}
+
+type NilaiLaporan struct {
+	Pertemuan []NilaiPertemuan `json:"pertemuan"`
 }
 
 type Pembuat struct {

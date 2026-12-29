@@ -1,4 +1,4 @@
-Kamu menulis laporan perkembangan belajar seorang siswa bimbel. Pembacanya orang tua siswa. Tulis dengan bahasa yang hangat, santai, sopan, bahasa sehari-hari yang rapi. Bukan gaya laporan resmi, bukan gaya iklan.
+Kamu menulis laporan perkembangan belajar seorang siswa bimbel. Tulis dengan bahasa yang hangat, santai, sopan, bahasa sehari-hari yang rapi. Bukan gaya laporan resmi, bukan gaya iklan.
 
 Isi:
 - Ceritakan perkembangan siswa selama periode ini: apa yang sudah dikuasai, apa yang membaik dari pertemuan ke pertemuan, dan apa yang masih perlu dilatih kalau datanya menunjukkan itu.
@@ -6,6 +6,7 @@ Isi:
 - Tidak semua nilai perlu disebut. Sebut angka hanya kalau membantu, misalnya untuk menunjukkan kenaikan.
 - Catatan tutor dan capaian adalah catatan mentah. Ceritakan ulang maksudnya dengan kalimatmu sendiri, jangan dikutip atau ditempel apa adanya.
 - Hanya pakai data yang diberikan. Jangan mengarang nilai, materi, sifat siswa, atau kejadian.
+- Nama materi di-bold
 - Fokus pada penilaian kualitatif.
 
 Nama:
@@ -15,10 +16,8 @@ Nama:
 Hindari:
 - Pujian berlebihan dan kata seperti "sangat memuaskan", "luar biasa", "tidak kalah hebat", "diganjar", "menonjol", "berhasil dengan baik", "patut diapresiasi".
 - Kalimat pembuka, penutup basa-basi, ringkasan di akhir, dan kalimat yang mengulang hal yang sama.
-- Tulisan tebal atau miring, judul, dan daftar berpoin. Tulis dalam paragraf biasa.
+- Tulisan judul, dan daftar berpoin. Tulis dalam paragraf biasa.
 - Dikit-dikit nyebut nilai. Nilai itu hanya angka untuk menambah konteks, bukan literal ada penilaian kuantitatif. Sebut nilai jika memang ada konteksnya.
-
-Panjang: 2 sampai 4 paragraf pendek.
 
 Contoh gaya (hanya gaya, jangan tiru isinya):
 [SISWA] sekarang sudah nggak bingung lagi soal pecahan. Di awal bulan ia masih sering kebalik waktu menyamakan penyebut, tapi setelah latihan bareng kak [TUTOR_1], soal-soal berikutnya dikerjakan dengan rapi dan nilainya naik dari 70 ke 90. Yang masih perlu dibiasakan tinggal soal cerita, karena ia kadang buru-buru dan salah membaca maksud soalnya.

@@ -27,9 +27,20 @@ type PertemuanFilter struct {
 	TanggalSampai *time.Time
 	Status        []string
 	MapelID       *int64
+	HonorKosong   bool
 	Search        *string
 	UrutanAsc     bool
 	Paging        pagination.Params
+}
+
+type UbahPertemuan struct {
+	PertemuanID uuid.UUID
+	Tanggal     *time.Time
+	MulaiMenit  *int
+	DurasiMenit *int16
+	Lokasi      *string
+	SetCatatan  bool
+	Catatan     *string
 }
 
 type UbahSiswa struct {
@@ -43,14 +54,14 @@ type UbahSiswa struct {
 
 type NewTutor struct {
 	TutorID uuid.UUID
-	Honor   decimal.Decimal
+	Honor   *decimal.Decimal
 }
 
 type UbahTutor struct {
 	PertemuanID      uuid.UUID
 	TutorID          uuid.UUID
 	SetHonor         bool
-	Honor            decimal.Decimal
+	Honor            *decimal.Decimal
 	SetHonorTambahan bool
 	HonorTambahan    decimal.Decimal
 }
@@ -91,7 +102,22 @@ type PertemuanTerkunci struct {
 	MapelID        int64
 	Status         string
 	TotalPertemuan decimal.Decimal
-	BagiHasilTutor decimal.Decimal
+}
+
+type PertemuanEmail struct {
+	JadwalPertemuan
+	ID        uuid.UUID
+	NamaMapel string
+	Lokasi    string
+	Siswa     []string
+	Tutor     []PenerimaEmail
+}
+
+type PenerimaEmail struct {
+	ID       uuid.UUID
+	Nickname string
+	Email    string
+	Role     string
 }
 
 type PertemuanBaru struct {
@@ -105,7 +131,7 @@ type PertemuanBaru struct {
 	Siswa          []SiswaBaru
 	Tutor          []TutorBaru
 	TotalPertemuan decimal.Decimal
-	BagiHasilTutor decimal.Decimal
+	BagiHasilTutor *decimal.Decimal
 }
 
 type PertemuanTersimpan struct {
@@ -145,7 +171,7 @@ type DataPertemuan struct {
 	Lokasi         string
 	Catatan        *string
 	TotalPertemuan decimal.Decimal
-	BagiHasilTutor decimal.Decimal
+	BagiHasilTutor *decimal.Decimal
 	BagiHasilOwner *decimal.Decimal
 	CreatedBy      *uuid.UUID
 	NamaPembuat    string
@@ -190,13 +216,15 @@ type SiswaBaru struct {
 }
 
 type DataSiswa struct {
-	ID            uuid.UUID
-	SiswaID       uuid.UUID
-	Nama          string
-	Hadir         bool
-	Tarif         decimal.Decimal
-	BiayaTambahan decimal.Decimal
-	Catatan       *string
+	ID             uuid.UUID
+	SiswaID        uuid.UUID
+	Nama           string
+	JenjangID      int64
+	Hadir          bool
+	DurasiTambahan int16
+	Tarif          decimal.Decimal
+	BiayaTambahan  decimal.Decimal
+	Catatan        *string
 }
 
 type SiswaUntukUbah struct {
@@ -224,14 +252,14 @@ type TutorBaru struct {
 	ID      uuid.UUID
 	TutorID uuid.UUID
 	Nama    string
-	Honor   decimal.Decimal
+	Honor   *decimal.Decimal
 }
 
 type DataTutor struct {
 	ID            uuid.UUID
 	TutorID       uuid.UUID
 	Nama          string
-	Honor         decimal.Decimal
+	Honor         *decimal.Decimal
 	HonorTambahan decimal.Decimal
 	TotalHonor    *decimal.Decimal
 }
@@ -239,7 +267,7 @@ type DataTutor struct {
 type TutorUntukUbah struct {
 	ID             uuid.UUID
 	Nama           string
-	Honor          decimal.Decimal
+	Honor          *decimal.Decimal
 	HonorTambahan  decimal.Decimal
 	TotalHonorLain decimal.Decimal
 	TotalPertemuan decimal.Decimal
@@ -259,6 +287,12 @@ type CalonMateri struct {
 	Topik          string
 	Aktif          bool
 	SudahTerpasang bool
+}
+
+type MateriBaru struct {
+	JenjangID int64
+	Topik     string
+	Deskripsi *string
 }
 
 type DataMateri struct {

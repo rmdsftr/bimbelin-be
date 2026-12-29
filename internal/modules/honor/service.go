@@ -37,17 +37,19 @@ type repository interface {
 	TambahItemHonor(ctx context.Context, id uuid.UUID, ids []uuid.UUID) (DetailHonor, error)
 	HapusItemHonor(ctx context.Context, id, itemID uuid.UUID) (DetailHonor, error)
 	HapusHonor(ctx context.Context, id uuid.UUID) error
-	CatatPembayaran(ctx context.Context, p PembayaranBaru) (DetailHonor, error)
+	CatatPembayaran(ctx context.Context, p PembayaranBaru) (PembayaranTercatat, error)
 	CekTutor(ctx context.Context, id uuid.UUID) error
 }
 
 type Service struct {
-	repo repository
+	repo  repository
+	email pengirimEmail
 }
 
-func NewService(repo repository) *Service {
+func NewService(repo repository, email pengirimEmail) *Service {
 	return &Service{
-		repo: repo,
+		repo:  repo,
+		email: email,
 	}
 }
 
@@ -87,6 +89,7 @@ func petakanErrorItem(err error) (error, bool) {
 	var bukanMilik *BukanMilikTutor
 	var belumSelesai *PertemuanBelumSelesai
 	var sudahDiproses *PertemuanSudahDiproses
+	var belumDiisi *HonorBelumDiisi
 	switch {
 	case errors.As(err, &tidakAda):
 		return httpx.BadRequest(fmt.Sprintf("Pertemuan tutor dengan id %s tidak ditemukan", tidakAda.ID), err), true
@@ -99,6 +102,8 @@ func petakanErrorItem(err error) (error, bool) {
 		return httpx.BadRequest(fmt.Sprintf("Pertemuan %s tanggal %s belum selesai", belumSelesai.NamaMapel, belumSelesai.Tanggal), err), true
 	case errors.As(err, &sudahDiproses):
 		return httpx.Conflict(fmt.Sprintf("Honor pertemuan %s tanggal %s sudah diproses", sudahDiproses.NamaMapel, sudahDiproses.Tanggal), err), true
+	case errors.As(err, &belumDiisi):
+		return httpx.BadRequest(fmt.Sprintf("Honor pertemuan %s tanggal %s belum diisi", belumDiisi.NamaMapel, belumDiisi.Tanggal), err), true
 	case errors.Is(err, ErrSudahDiprosesBersamaan):
 		return httpx.Conflict("Sebagian pertemuan sudah diproses di honor lain, muat ulang calon honor", err), true
 	}
@@ -338,7 +343,7 @@ func (s *Service) CatatPembayaran(ctx context.Context, createdBy uuid.UUID, body
 		return DetailHonor{}, err
 	}
 
-	detail, err := s.repo.CatatPembayaran(ctx, p)
+	tercatat, err := s.repo.CatatPembayaran(ctx, p)
 	var melebihi *PembayaranMelebihiSisa
 	var sebelum *TanggalBayarSebelumHonor
 	switch {
@@ -357,7 +362,9 @@ func (s *Service) CatatPembayaran(ctx context.Context, createdBy uuid.UUID, body
 	case err != nil:
 		return DetailHonor{}, err
 	}
-	return detail, nil
+
+	s.emailDibayar(tercatat, createdBy)
+	return tercatat.Detail, nil
 }
 
 func validasiPembayaran(createdBy uuid.UUID, body CatatPembayaranRequest) (PembayaranBaru, error) {

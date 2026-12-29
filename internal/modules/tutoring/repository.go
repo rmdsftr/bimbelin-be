@@ -349,6 +349,41 @@ func (r *Repository) GetListSiswaTutor(ctx context.Context, f SiswaTutorFilter) 
 	return list, total, nil
 }
 
+func (r *Repository) GetListCalonSiswa(ctx context.Context, f CalonSiswaFilter) ([]CalonSiswa, int64, error) {
+	rows, err := r.q.ListCalonSiswaByTutor(ctx, sqlc.ListCalonSiswaByTutorParams{
+		TutorID: f.TutorID,
+		MapelID: f.MapelID,
+		Search:  f.Search,
+		Lim:     f.Paging.Limit(),
+		Off:     f.Paging.Offset(),
+	})
+	if err != nil {
+		return nil, 0, fmt.Errorf("ambil daftar calon siswa: %w", err)
+	}
+
+	total, err := r.q.CountCalonSiswaByTutor(ctx, sqlc.CountCalonSiswaByTutorParams{
+		TutorID: f.TutorID,
+		MapelID: f.MapelID,
+		Search:  f.Search,
+	})
+	if err != nil {
+		return nil, 0, fmt.Errorf("hitung calon siswa: %w", err)
+	}
+
+	list := make([]CalonSiswa, 0, len(rows))
+	for _, row := range rows {
+		list = append(list, CalonSiswa{
+			SiswaID:            row.ID,
+			NamaSiswa:          row.NamaSiswa,
+			Kelas:              row.Kelas,
+			JenjangID:          row.JenjangID,
+			NamaJenjang:        row.NamaJenjang,
+			DefaultDurasiMenit: row.DefaultDurasiMenit,
+		})
+	}
+	return list, total, nil
+}
+
 func tanggalOpsional(t *time.Time) pgtype.Date {
 	if t == nil {
 		return pgtype.Date{}

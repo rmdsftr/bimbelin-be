@@ -53,6 +53,10 @@ func (h *Handler) GenerateNarasi(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httpx.MulaiStream(w)
+	if err := httpx.WriteEvent(w, "nilai", NilaiLaporan{Pertemuan: siap.nilai}); err != nil {
+		slog.InfoContext(r.Context(), "generate narasi berhenti, koneksi client terputus", slog.Any("error", err))
+		return
+	}
 
 	narasi, err := h.svc.TulisNarasi(r.Context(), siap, func(teks string) error {
 		return httpx.WriteEvent(w, "teks", PotonganNarasi{Teks: teks})

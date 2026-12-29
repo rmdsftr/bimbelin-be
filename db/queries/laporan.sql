@@ -45,6 +45,15 @@ JOIN pertemuan p ON p.id = ps.pertemuan_id
 WHERE lp.laporan_id = ANY(@laporan_ids::uuid[])
 ORDER BY lp.laporan_id, p.tanggal, p.jam_mulai, lp.pertemuan_siswa_id;
 
+-- name: ListRataNilaiPertemuanSiswa :many
+SELECT pn.pertemuan_siswa_id, ROUND(AVG(kp.nilai))::int AS rata_nilai
+FROM penilaian pn
+JOIN komponen_penilaian kp ON kp.penilaian_id = pn.id
+WHERE pn.pertemuan_siswa_id = ANY(@pertemuan_siswa_ids::uuid[])
+  AND pn.status = 'final'
+  AND kp.nilai IS NOT NULL
+GROUP BY pn.pertemuan_siswa_id;
+
 -- name: ListLaporanSiswa :many
 SELECT l.id, l.siswa_id, s.nama_siswa, l.mapel_id, m.nama_mapel,
        l.periode_mulai, l.periode_selesai, l.narasi, l.status,

@@ -31,8 +31,9 @@ type IsiKomponen struct {
 }
 
 type KehadiranSiswa struct {
-	SiswaID uuid.UUID
-	Hadir   bool
+	SiswaID        uuid.UUID
+	Hadir          bool
+	DurasiTambahan int16
 }
 
 type ListPenilaianSiswaParams struct {

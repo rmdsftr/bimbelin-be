@@ -86,6 +86,11 @@ func (r *Repository) SiapkanLaporan(ctx context.Context, n LaporanBaru) (BahanLa
 		return BahanLaporan{}, fmt.Errorf("ambil komponen penilaian laporan: %w", err)
 	}
 
+	rata, err := bacaRataNilai(ctx, q, n.PertemuanSiswaIDs)
+	if err != nil {
+		return BahanLaporan{}, err
+	}
+
 	if err := tx.Commit(ctx); err != nil {
 		return BahanLaporan{}, fmt.Errorf("commit siapkan laporan: %w", err)
 	}
@@ -95,7 +100,39 @@ func (r *Repository) SiapkanLaporan(ctx context.Context, n LaporanBaru) (BahanLa
 		NicknameSiswa: pilihan.nicknameSiswa,
 		NamaMapel:     pilihan.namaMapel,
 		Pertemuan:     susunBahan(pilihan.rows, penilaian, komponen),
+		Nilai:         susunNilai(pilihan.rows, rata),
 	}, nil
+}
+
+func bacaRataNilai(ctx context.Context, q *sqlc.Queries, pertemuanSiswaIDs []uuid.UUID) (map[uuid.UUID]int32, error) {
+	rows, err := q.ListRataNilaiPertemuanSiswa(ctx, pertemuanSiswaIDs)
+	if err != nil {
+		return nil, fmt.Errorf("ambil rata-rata nilai laporan: %w", err)
+	}
+	rata := make(map[uuid.UUID]int32, len(rows))
+	for _, row := range rows {
+		rata[row.PertemuanSiswaID] = row.RataNilai
+	}
+	return rata, nil
+}
+
+func rataNilaiDari(rata map[uuid.UUID]int32, id uuid.UUID) *int32 {
+	if nilai, ok := rata[id]; ok {
+		return &nilai
+	}
+	return nil
+}
+
+func susunNilai(rows []sqlc.GetPertemuanSiswaUntukLaporanRow, rata map[uuid.UUID]int32) []NilaiPertemuan {
+	list := make([]NilaiPertemuan, 0, len(rows))
+	for _, row := range rows {
+		list = append(list, NilaiPertemuan{
+			PertemuanSiswaID: row.ID,
+			Tanggal:          row.Tanggal.Time.Format("2006-01-02"),
+			RataNilai:        rataNilaiDari(rata, row.ID),
+		})
+	}
+	return list
 }
 
 func cekItemLaporan(n LaporanBaru, namaSiswa string, rows []sqlc.GetPertemuanSiswaUntukLaporanRow) (int64, string, error) {
@@ -234,10 +271,23 @@ func bacaDetail(ctx context.Context, q *sqlc.Queries, id uuid.UUID) (DetailLapor
 		return DetailLaporan{}, fmt.Errorf("ambil pertemuan laporan: %w", err)
 	}
 
-	return susunDetail(l, rows), nil
+	rata, err := bacaRataNilai(ctx, q, pertemuanSiswaIDsDari(rows))
+	if err != nil {
+		return DetailLaporan{}, err
+	}
+
+	return susunDetail(l, rows, rata), nil
 }
 
-func susunDetail(l sqlc.GetLaporanSiswaRow, rows []sqlc.ListPertemuanLaporanRow) DetailLaporan {
+func pertemuanSiswaIDsDari(rows []sqlc.ListPertemuanLaporanRow) []uuid.UUID {
+	ids := make([]uuid.UUID, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.PertemuanSiswaID)
+	}
+	return ids
+}
+
+func susunDetail(l sqlc.GetLaporanSiswaRow, rows []sqlc.ListPertemuanLaporanRow, rata map[uuid.UUID]int32) DetailLaporan {
 	pertemuan := make([]PertemuanLaporan, 0, len(rows))
 	for _, row := range rows {
 		mulai := int(row.JamMulai.Microseconds / 60_000_000)
@@ -247,6 +297,7 @@ func susunDetail(l sqlc.GetLaporanSiswaRow, rows []sqlc.ListPertemuanLaporanRow)
 			Tanggal:          row.Tanggal.Time.Format("2006-01-02"),
 			JamMulai:         formatJam(mulai),
 			JamSelesai:       formatJam(mulai + int(row.DurasiMenit)),
+			RataNilai:        rataNilaiDari(rata, row.PertemuanSiswaID),
 		})
 	}
 
@@ -327,8 +378,13 @@ func (r *Repository) ListLaporanSiswa(ctx context.Context, siswaID uuid.UUID, f 
 		pertemuan[row.LaporanID] = append(pertemuan[row.LaporanID], row)
 	}
 
+	rata, err := bacaRataNilai(ctx, q, pertemuanSiswaIDsDari(pertemuanRows))
+	if err != nil {
+		return nil, 0, err
+	}
+
 	for _, row := range rows {
-		list = append(list, susunDetail(sqlc.GetLaporanSiswaRow(row), pertemuan[row.ID]))
+		list = append(list, susunDetail(sqlc.GetLaporanSiswaRow(row), pertemuan[row.ID], rata))
 	}
 	return list, total, nil
 }
@@ -513,6 +569,16 @@ func (r *Repository) GetDataPDF(ctx context.Context, id uuid.UUID) (DataPDF, err
 		return DataPDF{}, fmt.Errorf("ambil materi laporan: %w", err)
 	}
 
+	pertemuan, err := q.ListPertemuanLaporan(ctx, []uuid.UUID{id})
+	if err != nil {
+		return DataPDF{}, fmt.Errorf("ambil pertemuan laporan: %w", err)
+	}
+
+	rata, err := bacaRataNilai(ctx, q, pertemuanSiswaIDsDari(pertemuan))
+	if err != nil {
+		return DataPDF{}, err
+	}
+
 	return DataPDF{
 		Final:           l.Status == sqlc.StatusDokumenEnumFinal,
 		NamaSiswa:       l.NamaSiswa,
@@ -524,6 +590,17 @@ func (r *Repository) GetDataPDF(ctx context.Context, id uuid.UUID) (DataPDF, err
 		PeriodeSelesai:  l.PeriodeSelesai.Time,
 		JumlahPertemuan: l.JumlahPertemuan,
 		Materi:          materi,
+		Nilai:           susunTitikNilai(pertemuan, rata),
 		Narasi:          l.Narasi,
 	}, nil
+}
+
+func susunTitikNilai(rows []sqlc.ListPertemuanLaporanRow, rata map[uuid.UUID]int32) []TitikNilai {
+	titik := make([]TitikNilai, 0, len(rows))
+	for _, row := range rows {
+		if nilai, ok := rata[row.PertemuanSiswaID]; ok {
+			titik = append(titik, TitikNilai{Tanggal: row.Tanggal.Time, Nilai: nilai})
+		}
+	}
+	return titik
 }

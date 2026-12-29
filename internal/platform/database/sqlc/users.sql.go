@@ -218,12 +218,14 @@ func (q *Queries) GetDetailUser(ctx context.Context, id uuid.UUID) (GetDetailUse
 }
 
 const getUserIdentityByEmail = `-- name: GetUserIdentityByEmail :one
-SELECT id, nama, password AS password_hash, google_id, role, is_active FROM users WHERE LOWER(email) = LOWER($1)
+SELECT id, nama, nickname, email, password AS password_hash, google_id, role, is_active FROM users WHERE LOWER(email) = LOWER($1)
 `
 
 type GetUserIdentityByEmailRow struct {
 	ID           uuid.UUID `json:"id"`
 	Nama         string    `json:"nama"`
+	Nickname     string    `json:"nickname"`
+	Email        string    `json:"email"`
 	PasswordHash *string   `json:"password_hash"`
 	GoogleID     *string   `json:"google_id"`
 	Role         RoleEnum  `json:"role"`
@@ -236,6 +238,8 @@ func (q *Queries) GetUserIdentityByEmail(ctx context.Context, email string) (Get
 	err := row.Scan(
 		&i.ID,
 		&i.Nama,
+		&i.Nickname,
+		&i.Email,
 		&i.PasswordHash,
 		&i.GoogleID,
 		&i.Role,
@@ -245,12 +249,14 @@ func (q *Queries) GetUserIdentityByEmail(ctx context.Context, email string) (Get
 }
 
 const getUserIdentityByGoogleID = `-- name: GetUserIdentityByGoogleID :one
-SELECT id, nama, password AS password_hash, google_id, role, is_active FROM users WHERE google_id = $1
+SELECT id, nama, nickname, email, password AS password_hash, google_id, role, is_active FROM users WHERE google_id = $1
 `
 
 type GetUserIdentityByGoogleIDRow struct {
 	ID           uuid.UUID `json:"id"`
 	Nama         string    `json:"nama"`
+	Nickname     string    `json:"nickname"`
+	Email        string    `json:"email"`
 	PasswordHash *string   `json:"password_hash"`
 	GoogleID     *string   `json:"google_id"`
 	Role         RoleEnum  `json:"role"`
@@ -263,6 +269,8 @@ func (q *Queries) GetUserIdentityByGoogleID(ctx context.Context, googleID *strin
 	err := row.Scan(
 		&i.ID,
 		&i.Nama,
+		&i.Nickname,
+		&i.Email,
 		&i.PasswordHash,
 		&i.GoogleID,
 		&i.Role,
@@ -272,12 +280,14 @@ func (q *Queries) GetUserIdentityByGoogleID(ctx context.Context, googleID *strin
 }
 
 const getUserIdentityByID = `-- name: GetUserIdentityByID :one
-SELECT id, nama, password AS password_hash, google_id, role, is_active FROM users WHERE id = $1
+SELECT id, nama, nickname, email, password AS password_hash, google_id, role, is_active FROM users WHERE id = $1
 `
 
 type GetUserIdentityByIDRow struct {
 	ID           uuid.UUID `json:"id"`
 	Nama         string    `json:"nama"`
+	Nickname     string    `json:"nickname"`
+	Email        string    `json:"email"`
 	PasswordHash *string   `json:"password_hash"`
 	GoogleID     *string   `json:"google_id"`
 	Role         RoleEnum  `json:"role"`
@@ -290,6 +300,8 @@ func (q *Queries) GetUserIdentityByID(ctx context.Context, id uuid.UUID) (GetUse
 	err := row.Scan(
 		&i.ID,
 		&i.Nama,
+		&i.Nickname,
+		&i.Email,
 		&i.PasswordHash,
 		&i.GoogleID,
 		&i.Role,

@@ -17,12 +17,29 @@ WHERE s.id = ANY(@ids::uuid[])
 ORDER BY s.id
 FOR NO KEY UPDATE OF s;
 
+-- name: LockTutorTerdaftarPertemuan :many
+SELECT u.id
+FROM users u
+JOIN pertemuan_tutor pt ON pt.tutor_id = u.id
+WHERE pt.pertemuan_id = @pertemuan_id::uuid
+ORDER BY u.id
+FOR NO KEY UPDATE OF u;
+
+-- name: LockSiswaTerdaftarPertemuan :many
+SELECT s.id
+FROM siswa s
+JOIN pertemuan_siswa ps ON ps.siswa_id = s.id
+WHERE ps.pertemuan_id = @pertemuan_id::uuid
+ORDER BY s.id
+FOR NO KEY UPDATE OF s;
+
 -- name: CariBentrokTutor :one
 SELECT u.nama, p.jam_mulai, p.durasi_menit
 FROM pertemuan_tutor pt
 JOIN pertemuan p ON p.id = pt.pertemuan_id
 JOIN users u ON u.id = pt.tutor_id
 WHERE pt.tutor_id = ANY(@ids::uuid[])
+  AND p.id <> @kecuali::uuid
   AND p.tanggal = @tanggal::date
   AND p.status <> 'batal'
   AND (EXTRACT(EPOCH FROM p.jam_mulai)::int / 60) < @selesai_menit::int
@@ -36,6 +53,7 @@ FROM pertemuan_siswa ps
 JOIN pertemuan p ON p.id = ps.pertemuan_id
 JOIN siswa s ON s.id = ps.siswa_id
 WHERE ps.siswa_id = ANY(@ids::uuid[])
+  AND p.id <> @kecuali::uuid
   AND p.tanggal = @tanggal::date
   AND p.status <> 'batal'
   AND (EXTRACT(EPOCH FROM p.jam_mulai)::int / 60) < @selesai_menit::int
@@ -45,7 +63,7 @@ LIMIT 1;
 
 -- name: CreatePertemuan :one
 INSERT INTO pertemuan (id, mapel_id, tanggal, jam_mulai, durasi_menit, lokasi, catatan, created_by, total_pertemuan, bagi_hasil_tutor)
-VALUES (@id, @mapel_id, @tanggal, @jam_mulai, @durasi_menit, @lokasi::varchar, sqlc.narg(catatan), @created_by::uuid, @total_pertemuan::numeric, @bagi_hasil_tutor::numeric)
+VALUES (@id, @mapel_id, @tanggal, @jam_mulai, @durasi_menit, @lokasi::varchar, sqlc.narg(catatan), @created_by::uuid, @total_pertemuan::numeric, sqlc.narg(bagi_hasil_tutor)::numeric)
 RETURNING status, created_at, bagi_hasil_owner;
 
 -- name: CreatePertemuanSiswa :exec
@@ -54,7 +72,13 @@ SELECT unnest(@ids::uuid[]), @pertemuan_id::uuid, unnest(@siswa_ids::uuid[]), un
 
 -- name: CreatePertemuanTutor :exec
 INSERT INTO pertemuan_tutor (id, pertemuan_id, tutor_id, honor)
-SELECT unnest(@ids::uuid[]), @pertemuan_id::uuid, unnest(@tutor_ids::uuid[]), unnest(@honor::numeric[]);
+SELECT t.id, @pertemuan_id::uuid, t.tutor_id, CASE WHEN t.honor_terisi THEN t.honor END
+FROM (
+    SELECT unnest(@ids::uuid[]) AS id,
+           unnest(@tutor_ids::uuid[]) AS tutor_id,
+           unnest(@honor::numeric[]) AS honor,
+           unnest(@honor_terisi::boolean[]) AS honor_terisi
+) AS t;
 
 -- name: ListPertemuan :many
 SELECT p.id, p.status, p.catatan, p.mapel_id, m.nama_mapel, p.lokasi, p.tanggal, p.jam_mulai, p.durasi_menit
@@ -64,6 +88,7 @@ WHERE (sqlc.narg(tanggal_dari)::date IS NULL OR p.tanggal >= sqlc.narg(tanggal_d
   AND (sqlc.narg(tanggal_sampai)::date IS NULL OR p.tanggal <= sqlc.narg(tanggal_sampai)::date)
   AND (sqlc.narg(status)::text[] IS NULL OR p.status::text = ANY(sqlc.narg(status)::text[]))
   AND (sqlc.narg(mapel_id)::bigint IS NULL OR p.mapel_id = sqlc.narg(mapel_id)::bigint)
+  AND (NOT @honor_kosong::boolean OR (p.bagi_hasil_tutor IS NULL AND p.status <> 'batal'))
   AND (sqlc.narg(search)::text IS NULL
     OR m.nama_mapel ILIKE '%' || sqlc.narg(search)::text || '%'
     OR EXISTS (
@@ -92,6 +117,7 @@ WHERE (sqlc.narg(tanggal_dari)::date IS NULL OR p.tanggal >= sqlc.narg(tanggal_d
   AND (sqlc.narg(tanggal_sampai)::date IS NULL OR p.tanggal <= sqlc.narg(tanggal_sampai)::date)
   AND (sqlc.narg(status)::text[] IS NULL OR p.status::text = ANY(sqlc.narg(status)::text[]))
   AND (sqlc.narg(mapel_id)::bigint IS NULL OR p.mapel_id = sqlc.narg(mapel_id)::bigint)
+  AND (NOT @honor_kosong::boolean OR (p.bagi_hasil_tutor IS NULL AND p.status <> 'batal'))
   AND (sqlc.narg(search)::text IS NULL
     OR m.nama_mapel ILIKE '%' || sqlc.narg(search)::text || '%'
     OR EXISTS (
@@ -151,7 +177,7 @@ FROM pertemuan p
 WHERE p.id = $1;
 
 -- name: ListSiswaDetailPertemuan :many
-SELECT ps.id, ps.siswa_id, s.nama_siswa, ps.is_hadir, ps.tarif, ps.biaya_tambahan, ps.catatan
+SELECT ps.id, ps.siswa_id, s.nama_siswa, s.jenjang_id, ps.is_hadir, ps.durasi_tambahan, ps.tarif, ps.biaya_tambahan, ps.catatan
 FROM pertemuan_siswa ps
 JOIN siswa s ON s.id = ps.siswa_id
 WHERE ps.pertemuan_id = $1
@@ -205,7 +231,7 @@ INSERT INTO pertemuan_materi (pertemuan_id, materi_id, mapel_id, urutan)
 SELECT @pertemuan_id::uuid, unnest(@materi_ids::bigint[]), @mapel_id::bigint, unnest(@urutan::smallint[]);
 
 -- name: LockPertemuanUntukUbah :one
-SELECT mapel_id, status, tanggal, jam_mulai, durasi_menit, total_pertemuan, bagi_hasil_tutor
+SELECT mapel_id, status, tanggal, jam_mulai, durasi_menit, total_pertemuan
 FROM pertemuan
 WHERE id = $1
 FOR NO KEY UPDATE;
@@ -216,14 +242,34 @@ SELECT siswa_id FROM pertemuan_siswa WHERE pertemuan_id = $1;
 -- name: ListTutorIDPertemuan :many
 SELECT tutor_id FROM pertemuan_tutor WHERE pertemuan_id = $1;
 
+-- name: ListPenerimaEmailPertemuan :many
+SELECT u.id, u.nickname, u.email, u.role
+FROM pertemuan_tutor pt
+JOIN users u ON u.id = pt.tutor_id
+WHERE pt.pertemuan_id = $1 AND u.is_active
+ORDER BY LOWER(u.nama), u.id;
+
+-- name: ListNicknameSiswaPertemuan :many
+SELECT s.nickname
+FROM pertemuan_siswa ps
+JOIN siswa s ON s.id = ps.siswa_id
+WHERE ps.pertemuan_id = $1
+ORDER BY LOWER(s.nickname), s.id;
+
 -- name: HitungRingkasanPertemuan :exec
 UPDATE pertemuan p SET
     total_pertemuan  = COALESCE((SELECT SUM(ps.tarif + ps.biaya_tambahan) FROM pertemuan_siswa ps WHERE ps.pertemuan_id = p.id AND ps.is_hadir), 0),
-    bagi_hasil_tutor = COALESCE((SELECT SUM(pt.total_honor) FROM pertemuan_tutor pt WHERE pt.pertemuan_id = p.id), 0)
+    bagi_hasil_tutor = (SELECT CASE WHEN COUNT(pt.honor) = COUNT(*) THEN COALESCE(SUM(pt.total_honor), 0) END FROM pertemuan_tutor pt WHERE pt.pertemuan_id = p.id)
 WHERE p.id = @id::uuid;
 
--- name: ResetAbsensiPertemuan :exec
-UPDATE pertemuan SET absensi_at = NULL WHERE id = $1;
+-- name: UbahPertemuan :exec
+UPDATE pertemuan p
+SET tanggal = @tanggal::date,
+    jam_mulai = @jam_mulai::time,
+    durasi_menit = @durasi_menit::smallint,
+    lokasi = COALESCE(sqlc.narg(lokasi)::varchar, p.lokasi),
+    catatan = CASE WHEN @set_catatan::boolean THEN sqlc.narg(catatan)::text ELSE p.catatan END
+WHERE p.id = @id::uuid;
 
 -- name: GetPertemuanSiswaUntukHapus :one
 SELECT ps.id, s.nama_siswa,
@@ -269,9 +315,14 @@ JOIN users u ON u.id = pt.tutor_id
 WHERE pt.pertemuan_id = @pertemuan_id::uuid AND pt.tutor_id = @tutor_id::uuid
 FOR UPDATE OF pt;
 
+-- name: JumlahHonorPertemuan :one
+SELECT COALESCE(SUM(total_honor), 0)::numeric AS jumlah
+FROM pertemuan_tutor
+WHERE pertemuan_id = $1;
+
 -- name: UbahPertemuanTutor :exec
 UPDATE pertemuan_tutor pt
-SET honor = CASE WHEN @set_honor::boolean THEN @honor::numeric ELSE pt.honor END,
+SET honor = CASE WHEN @set_honor::boolean THEN sqlc.narg(honor)::numeric ELSE pt.honor END,
     honor_tambahan = CASE WHEN @set_honor_tambahan::boolean THEN @honor_tambahan::numeric ELSE pt.honor_tambahan END
 WHERE pt.id = @id::uuid;
 

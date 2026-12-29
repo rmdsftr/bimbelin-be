@@ -73,6 +73,15 @@ func (e *PertemuanSudahDiproses) Error() string {
 	return fmt.Sprintf("honor pertemuan %s tanggal %s sudah diproses", e.NamaMapel, e.Tanggal)
 }
 
+type HonorBelumDiisi struct {
+	NamaMapel string
+	Tanggal   string
+}
+
+func (e *HonorBelumDiisi) Error() string {
+	return fmt.Sprintf("honor pertemuan %s tanggal %s belum diisi", e.NamaMapel, e.Tanggal)
+}
+
 type TotalHonorMinus struct {
 	Subtotal    decimal.Decimal
 	Penyesuaian decimal.Decimal

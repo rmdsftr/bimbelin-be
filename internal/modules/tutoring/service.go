@@ -22,6 +22,7 @@ type repository interface {
 	TutorAda(ctx context.Context, id uuid.UUID) (bool, error)
 	GetListMapelTutor(ctx context.Context, tutorID uuid.UUID, paging pagination.Params) ([]MapelPerTutor, int64, error)
 	GetListSiswaTutor(ctx context.Context, f SiswaTutorFilter) ([]SiswaPerTutor, int64, error)
+	GetListCalonSiswa(ctx context.Context, f CalonSiswaFilter) ([]CalonSiswa, int64, error)
 }
 
 type Service struct {
@@ -140,6 +141,10 @@ func (s *Service) GetListSiswaTutor(ctx context.Context, f SiswaTutorFilter) ([]
 		}
 	}
 	return items, total, nil
+}
+
+func (s *Service) GetListCalonSiswa(ctx context.Context, f CalonSiswaFilter) ([]CalonSiswa, int64, error) {
+	return s.repo.GetListCalonSiswa(ctx, f)
 }
 
 func (s *Service) cekTutorAda(ctx context.Context, id uuid.UUID) error {

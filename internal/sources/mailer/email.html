@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>{{.Judul}}</title>
+</head>
+<body style="margin:0;padding:0;background:#eef1f8;">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;">{{.Cuplikan}}{{range 100}}&nbsp;&zwnj;{{end}}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#eef1f8" style="background:#eef1f8;">
+<tr>
+<td align="center" style="padding:28px 20px 24px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:480px;">
+<tr>
+<td bgcolor="#ffffff" style="padding:32px 28px 28px;border:1px solid #dde2ee;border-radius:16px;background:#ffffff;color:#1c2233;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.6;">
+<div style="margin-bottom:28px;text-align:center;">
+<a href="{{.Alamat}}" style="color:#5d71ac;font-size:22px;font-weight:bold;text-decoration:none;"><img src="{{.Alamat}}/logo-email.png" width="111" height="83" alt="Bimbel.in" style="display:block;margin:0 auto;border:0;"></a>
+</div>
+<p style="margin:0 0 6px;font-weight:bold;">Halo, {{.Nickname}}</p>
+<p style="margin:0;">{{range $i, $teks := pecahNama .Isi}}{{if $i}}<a href="{{$.Alamat}}" style="color:#1c2233;text-decoration:none;">Bimbel.in</a>{{end}}{{$teks}}{{end}}</p>
+{{- if .Nominal}}
+<p style="margin:16px 0 0;color:#5d71ac;font-size:30px;font-weight:bold;line-height:1.3;word-break:break-word;">{{.Nominal}}</p>
+{{- end}}
+{{- if .Rincian}}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:20px;">
+<tr>
+<td bgcolor="#f5f7fc" style="padding:6px 16px;border-radius:12px;background:#f5f7fc;">
+{{- range $i, $baris := .Rincian}}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+<tr>
+<td valign="top" style="padding:11px 16px 11px 0;{{if $i}}border-top:1px solid #dde2ee;{{end}}color:#586176;font-size:14px;line-height:1.5;white-space:nowrap;">{{$baris.Label}}</td>
+<td valign="top" align="right" style="padding:11px 0;{{if $i}}border-top:1px solid #dde2ee;{{end}}color:#1c2233;font-size:14px;font-weight:bold;line-height:1.5;word-break:break-word;">{{if $baris.Lama}}<span style="color:#8c94a8;font-weight:normal;text-decoration:line-through;">{{$baris.Lama}}</span><br>{{end}}{{$baris.Nilai}}{{if $baris.Tambahan}}<br><span style="color:#586176;font-size:13px;font-weight:normal;">{{range $j, $teks := pecahBaris $baris.Tambahan}}{{if $j}}<br>{{end}}{{$teks}}{{end}}</span>{{end}}</td>
+</tr>
+</table>
+{{- end}}
+</td>
+</tr>
+</table>
+{{- end}}
+<a href="{{.Alamat}}{{.Tujuan}}" style="display:block;margin-top:24px;padding:13px 16px;border-radius:999px;background:#5d71ac;color:#ffffff;font-size:15px;font-weight:bold;line-height:1.5;text-align:center;text-decoration:none;">{{.Tombol}}</a>
+{{- if .Peringatan}}
+<p style="margin:20px 0 0;color:#586176;font-size:13px;">{{.Peringatan}}</p>
+{{- end}}
+</td>
+</tr>
+<tr>
+<td align="center" style="padding-top:18px;color:#8c94a8;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.5;">Email otomatis dari <a href="{{.Alamat}}" style="color:#8c94a8;text-decoration:none;">Bimbel.in</a></td>
+</tr>
+</table>
+</td>
+</tr>
+</table>
+</body>
+</html>

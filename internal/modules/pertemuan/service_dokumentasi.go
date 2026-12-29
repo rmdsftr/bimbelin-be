@@ -15,6 +15,7 @@ import (
 const (
 	ttlURLFoto        = time.Hour
 	maksUploadParalel = 4
+	batasHapusFoto    = 5 * time.Second
 )
 
 type dokumentasiRepository interface {
@@ -99,6 +100,9 @@ func cekUploadDokumentasi(ctx context.Context, repo repository, a identity.Actor
 	if err := cekMasihTerjadwal(p.Status); err != nil {
 		return err
 	}
+	if err := cekSudahMulai(p.JadwalPertemuan, time.Now()); err != nil {
+		return err
+	}
 
 	sudah, err := repo.HitungDokumentasi(ctx, id)
 	if err != nil {
@@ -170,7 +174,13 @@ func (s *Service) uploadFoto(ctx context.Context, foto []FotoBaru) error {
 	g, gctx := errgroup.WithContext(ctx)
 	g.SetLimit(maksUploadParalel)
 	for _, f := range foto {
-		g.Go(func() error {
+		g.Go(func() (err error) {
+			defer func() {
+				if p := recover(); p != nil {
+					err = fmt.Errorf("upload foto dokumentasi: panic: %v", p)
+				}
+			}()
+
 			if err := s.foto.Upload(gctx, f.Key, f.Isi, f.Ukuran, f.ContentType); err != nil {
 				return fmt.Errorf("upload foto dokumentasi: %w", err)
 			}
@@ -184,7 +194,9 @@ func (s *Service) hapusFoto(ctx context.Context, keys []string) {
 	if len(keys) == 0 {
 		return
 	}
-	ctx = context.WithoutCancel(ctx)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), batasHapusFoto)
+	defer cancel()
+
 	if err := s.foto.HapusBanyak(ctx, keys); err != nil {
 		slog.ErrorContext(ctx, "hapus foto dokumentasi gagal", slog.Int("jumlah", len(keys)), slog.Any("keys", keys), slog.Any("error", err))
 	}
