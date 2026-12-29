@@ -17,7 +17,7 @@ func emailAkunBaru(u NewUser) mailer.Surat {
 		Isi:      didaftarkan + ". Masuk menggunakan akun Google yang terdaftar.",
 		Rincian:  []mailer.Baris{{Label: "Akun Google", Nilai: u.Email}},
 		Tombol:   "Masuk ke Bimbel.in",
-		Tujuan:   "/login",
+		Tujuan:   "/",
 	}
 }
 
