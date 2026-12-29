@@ -102,17 +102,16 @@ GROUP BY 1
 ORDER BY 1;
 
 -- name: DashboardTindakLanjutTutor :one
-WITH lewat AS (
-    SELECT p.id, p.absensi_at
+WITH aktif AS (
+    SELECT p.id, p.absensi_at, p.tanggal + p.jam_mulai <= @sekarang::timestamp AS sudah_mulai
     FROM pertemuan p
     JOIN pertemuan_tutor pt ON pt.pertemuan_id = p.id AND pt.tutor_id = @tutor_id::uuid
     WHERE p.status = 'terjadwal'
-      AND p.tanggal + p.jam_mulai + p.durasi_menit * INTERVAL '1 minute' <= @sekarang::timestamp
 ), belum_dinilai AS (
     SELECT ps.pertemuan_id, pt.tutor_id
-    FROM lewat l
-    JOIN pertemuan_siswa ps ON ps.pertemuan_id = l.id AND ps.is_hadir
-    JOIN pertemuan_tutor pt ON pt.pertemuan_id = l.id
+    FROM aktif a
+    JOIN pertemuan_siswa ps ON ps.pertemuan_id = a.id AND ps.is_hadir
+    JOIN pertemuan_tutor pt ON pt.pertemuan_id = a.id
     WHERE NOT EXISTS (
         SELECT 1 FROM penilaian pn
         WHERE pn.pertemuan_siswa_id = ps.id AND pn.tutor_id = pt.tutor_id
@@ -120,18 +119,19 @@ WITH lewat AS (
           AND NOT EXISTS (SELECT 1 FROM komponen_penilaian kp WHERE kp.penilaian_id = pn.id AND kp.nilai IS NULL)
     )
 ), progres AS (
-    SELECT l.absensi_at IS NOT NULL AS ada_absensi,
-           EXISTS (SELECT 1 FROM pertemuan_materi pm WHERE pm.pertemuan_id = l.id) AS ada_materi,
-           EXISTS (SELECT 1 FROM dokumentasi_pertemuan d WHERE d.pertemuan_id = l.id) AS ada_dokumentasi,
-           EXISTS (SELECT 1 FROM belum_dinilai b WHERE b.pertemuan_id = l.id AND b.tutor_id = @tutor_id::uuid) AS penilaian_saya_kurang,
-           EXISTS (SELECT 1 FROM belum_dinilai b WHERE b.pertemuan_id = l.id) AS penilaian_kurang
-    FROM lewat l
+    SELECT a.sudah_mulai,
+           a.absensi_at IS NOT NULL AS ada_absensi,
+           EXISTS (SELECT 1 FROM pertemuan_materi pm WHERE pm.pertemuan_id = a.id) AS ada_materi,
+           EXISTS (SELECT 1 FROM dokumentasi_pertemuan d WHERE d.pertemuan_id = a.id) AS ada_dokumentasi,
+           EXISTS (SELECT 1 FROM belum_dinilai b WHERE b.pertemuan_id = a.id AND b.tutor_id = @tutor_id::uuid) AS penilaian_saya_kurang,
+           EXISTS (SELECT 1 FROM belum_dinilai b WHERE b.pertemuan_id = a.id) AS penilaian_kurang
+    FROM aktif a
 )
 SELECT
     COUNT(*) FILTER (WHERE NOT ada_materi) AS materi_belum_diisi,
-    COUNT(*) FILTER (WHERE NOT ada_absensi) AS absensi_belum_diisi,
-    COUNT(*) FILTER (WHERE penilaian_saya_kurang) AS penilaian_belum_lengkap,
-    COUNT(*) FILTER (WHERE NOT ada_dokumentasi) AS dokumentasi_belum_ada,
+    COUNT(*) FILTER (WHERE sudah_mulai AND NOT ada_absensi) AS absensi_belum_diisi,
+    COUNT(*) FILTER (WHERE ada_absensi AND penilaian_saya_kurang) AS penilaian_belum_lengkap,
+    COUNT(*) FILTER (WHERE sudah_mulai AND NOT ada_dokumentasi) AS dokumentasi_belum_ada,
     COUNT(*) FILTER (WHERE ada_materi AND ada_absensi AND ada_dokumentasi AND NOT penilaian_kurang) AS siap_diselesaikan
 FROM progres;
 
