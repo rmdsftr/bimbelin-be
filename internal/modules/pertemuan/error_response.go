@@ -13,6 +13,7 @@ func errorPertemuan(err error) error {
 	var siswaTidakAda *SiswaTidakDitemukan
 	var siswaNonaktif *SiswaNonaktif
 	var tanpaTarif *SiswaTanpaTarif
+	var bukanAjaran *SiswaBukanAjaran
 	var tutorTidakValid *TutorTidakValid
 	var bentrok *JadwalBentrok
 	var melebihi *HonorMelebihiTotal
@@ -33,6 +34,8 @@ func errorPertemuan(err error) error {
 		return httpx.BadRequest(fmt.Sprintf("Siswa %s sudah nonaktif", siswaNonaktif.Nama), err)
 	case errors.As(err, &tanpaTarif):
 		return httpx.BadRequest(fmt.Sprintf("Siswa %s belum punya tarif untuk mapel ini", tanpaTarif.Nama), err)
+	case errors.As(err, &bukanAjaran):
+		return httpx.Forbidden(fmt.Sprintf("%s bukan siswa yang kamu ajar di mapel ini", bukanAjaran.Nama))
 	case errors.As(err, &tutorTidakValid):
 		return httpx.BadRequest(fmt.Sprintf("Tutor dengan id %s tidak terdaftar di mapel ini atau nonaktif", tutorTidakValid.ID), err)
 	case errors.As(err, &melebihi):

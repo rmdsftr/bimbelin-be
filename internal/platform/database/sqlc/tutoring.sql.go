@@ -14,11 +14,11 @@ import (
 
 const countCalonSiswaByTutor = `-- name: CountCalonSiswaByTutor :one
 SELECT COUNT(*)
-FROM mapel_tutor tm
-JOIN mapel m ON m.id = tm.mapel_id
-JOIN tarif_siswa ts ON ts.mapel_id = m.id
-JOIN siswa s ON s.id = ts.siswa_id AND s.jenjang_id = ts.jenjang_id
-WHERE tm.user_id = $1::uuid AND m.id = $2::bigint AND m.is_active AND s.is_active
+FROM siswa_tutor st
+JOIN mapel m ON m.id = st.mapel_id
+JOIN siswa s ON s.id = st.siswa_id
+JOIN tarif_siswa ts ON ts.siswa_id = s.id AND ts.mapel_id = m.id AND ts.jenjang_id = s.jenjang_id
+WHERE st.tutor_id = $1::uuid AND m.id = $2::bigint AND m.is_active AND s.is_active
   AND ($3::text IS NULL OR s.nama_siswa ILIKE '%' || $3::text || '%')
 `
 
@@ -187,6 +187,38 @@ func (q *Queries) GetTutorMapelUntukHapus(ctx context.Context, arg GetTutorMapel
 	return i, err
 }
 
+const hapusSiswaTutor = `-- name: HapusSiswaTutor :one
+WITH hapus AS (
+    DELETE FROM siswa_tutor
+    WHERE siswa_id = $1::uuid AND mapel_id = $2::bigint AND tutor_id = $3::uuid
+    RETURNING siswa_id, mapel_id, tutor_id
+)
+SELECT s.nama_siswa, m.nama_mapel, u.nama
+FROM hapus
+JOIN siswa s ON s.id = hapus.siswa_id
+JOIN mapel m ON m.id = hapus.mapel_id
+JOIN users u ON u.id = hapus.tutor_id
+`
+
+type HapusSiswaTutorParams struct {
+	SiswaID uuid.UUID `json:"siswa_id"`
+	MapelID int64     `json:"mapel_id"`
+	TutorID uuid.UUID `json:"tutor_id"`
+}
+
+type HapusSiswaTutorRow struct {
+	NamaSiswa string `json:"nama_siswa"`
+	NamaMapel string `json:"nama_mapel"`
+	Nama      string `json:"nama"`
+}
+
+func (q *Queries) HapusSiswaTutor(ctx context.Context, arg HapusSiswaTutorParams) (HapusSiswaTutorRow, error) {
+	row := q.db.QueryRow(ctx, hapusSiswaTutor, arg.SiswaID, arg.MapelID, arg.TutorID)
+	var i HapusSiswaTutorRow
+	err := row.Scan(&i.NamaSiswa, &i.NamaMapel, &i.Nama)
+	return i, err
+}
+
 const hapusTutorMapel = `-- name: HapusTutorMapel :execrows
 DELETE FROM mapel_tutor WHERE mapel_id = $1::bigint AND user_id = $2::uuid
 `
@@ -206,12 +238,12 @@ func (q *Queries) HapusTutorMapel(ctx context.Context, arg HapusTutorMapelParams
 
 const listCalonSiswaByTutor = `-- name: ListCalonSiswaByTutor :many
 SELECT s.id, s.nama_siswa, s.kelas, s.jenjang_id, j.nama_jenjang, j.default_durasi_menit
-FROM mapel_tutor tm
-JOIN mapel m ON m.id = tm.mapel_id
-JOIN tarif_siswa ts ON ts.mapel_id = m.id
-JOIN siswa s ON s.id = ts.siswa_id AND s.jenjang_id = ts.jenjang_id
+FROM siswa_tutor st
+JOIN mapel m ON m.id = st.mapel_id
+JOIN siswa s ON s.id = st.siswa_id
+JOIN tarif_siswa ts ON ts.siswa_id = s.id AND ts.mapel_id = m.id AND ts.jenjang_id = s.jenjang_id
 JOIN jenjang j ON j.id = s.jenjang_id
-WHERE tm.user_id = $1::uuid AND m.id = $2::bigint AND m.is_active AND s.is_active
+WHERE st.tutor_id = $1::uuid AND m.id = $2::bigint AND m.is_active AND s.is_active
   AND ($3::text IS NULL OR s.nama_siswa ILIKE '%' || $3::text || '%')
 ORDER BY LOWER(s.nama_siswa), s.id
 LIMIT $5 OFFSET $4
@@ -615,6 +647,125 @@ func (q *Queries) ListTutorByMapel(ctx context.Context, mapelIds []int64) ([]Lis
 	for rows.Next() {
 		var i ListTutorByMapelRow
 		if err := rows.Scan(&i.MapelID, &i.ID, &i.Nama); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTutorUntukSiswa = `-- name: ListTutorUntukSiswa :many
+SELECT u.id, u.nama, u.is_active
+FROM mapel_tutor tm
+JOIN users u ON u.id = tm.user_id
+WHERE tm.mapel_id = $1::bigint AND tm.user_id = ANY($2::uuid[])
+ORDER BY u.id
+FOR SHARE OF tm, u
+`
+
+type ListTutorUntukSiswaParams struct {
+	MapelID int64       `json:"mapel_id"`
+	Ids     []uuid.UUID `json:"ids"`
+}
+
+type ListTutorUntukSiswaRow struct {
+	ID       uuid.UUID `json:"id"`
+	Nama     string    `json:"nama"`
+	IsActive bool      `json:"is_active"`
+}
+
+func (q *Queries) ListTutorUntukSiswa(ctx context.Context, arg ListTutorUntukSiswaParams) ([]ListTutorUntukSiswaRow, error) {
+	rows, err := q.db.Query(ctx, listTutorUntukSiswa, arg.MapelID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTutorUntukSiswaRow{}
+	for rows.Next() {
+		var i ListTutorUntukSiswaRow
+		if err := rows.Scan(&i.ID, &i.Nama, &i.IsActive); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockTarifUntukTutor = `-- name: LockTarifUntukTutor :many
+SELECT id FROM tarif_siswa
+WHERE siswa_id = $1::uuid AND mapel_id = $2::bigint
+ORDER BY id
+FOR KEY SHARE
+`
+
+type LockTarifUntukTutorParams struct {
+	SiswaID uuid.UUID `json:"siswa_id"`
+	MapelID int64     `json:"mapel_id"`
+}
+
+func (q *Queries) LockTarifUntukTutor(ctx context.Context, arg LockTarifUntukTutorParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, lockTarifUntukTutor, arg.SiswaID, arg.MapelID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const tambahSiswaTutor = `-- name: TambahSiswaTutor :many
+WITH baru AS (
+    INSERT INTO siswa_tutor (siswa_id, mapel_id, tutor_id)
+    SELECT $1::uuid, $2::bigint, unnest($3::uuid[])
+    ON CONFLICT DO NOTHING
+    RETURNING siswa_id, mapel_id, tutor_id
+)
+SELECT s.nama_siswa, m.nama_mapel, u.nama
+FROM baru
+JOIN siswa s ON s.id = baru.siswa_id
+JOIN mapel m ON m.id = baru.mapel_id
+JOIN users u ON u.id = baru.tutor_id
+ORDER BY LOWER(u.nama), u.id
+`
+
+type TambahSiswaTutorParams struct {
+	SiswaID  uuid.UUID   `json:"siswa_id"`
+	MapelID  int64       `json:"mapel_id"`
+	TutorIds []uuid.UUID `json:"tutor_ids"`
+}
+
+type TambahSiswaTutorRow struct {
+	NamaSiswa string `json:"nama_siswa"`
+	NamaMapel string `json:"nama_mapel"`
+	Nama      string `json:"nama"`
+}
+
+func (q *Queries) TambahSiswaTutor(ctx context.Context, arg TambahSiswaTutorParams) ([]TambahSiswaTutorRow, error) {
+	rows, err := q.db.Query(ctx, tambahSiswaTutor, arg.SiswaID, arg.MapelID, arg.TutorIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TambahSiswaTutorRow{}
+	for rows.Next() {
+		var i TambahSiswaTutorRow
+		if err := rows.Scan(&i.NamaSiswa, &i.NamaMapel, &i.Nama); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

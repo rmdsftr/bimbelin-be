@@ -67,6 +67,46 @@ WHERE tm.mapel_id = @mapel_id::bigint AND tm.user_id = @user_id::uuid;
 -- name: HapusTutorMapel :execrows
 DELETE FROM mapel_tutor WHERE mapel_id = @mapel_id::bigint AND user_id = @user_id::uuid;
 
+-- name: LockTarifUntukTutor :many
+SELECT id FROM tarif_siswa
+WHERE siswa_id = @siswa_id::uuid AND mapel_id = @mapel_id::bigint
+ORDER BY id
+FOR KEY SHARE;
+
+-- name: ListTutorUntukSiswa :many
+SELECT u.id, u.nama, u.is_active
+FROM mapel_tutor tm
+JOIN users u ON u.id = tm.user_id
+WHERE tm.mapel_id = @mapel_id::bigint AND tm.user_id = ANY(@ids::uuid[])
+ORDER BY u.id
+FOR SHARE OF tm, u;
+
+-- name: TambahSiswaTutor :many
+WITH baru AS (
+    INSERT INTO siswa_tutor (siswa_id, mapel_id, tutor_id)
+    SELECT @siswa_id::uuid, @mapel_id::bigint, unnest(@tutor_ids::uuid[])
+    ON CONFLICT DO NOTHING
+    RETURNING siswa_id, mapel_id, tutor_id
+)
+SELECT s.nama_siswa, m.nama_mapel, u.nama
+FROM baru
+JOIN siswa s ON s.id = baru.siswa_id
+JOIN mapel m ON m.id = baru.mapel_id
+JOIN users u ON u.id = baru.tutor_id
+ORDER BY LOWER(u.nama), u.id;
+
+-- name: HapusSiswaTutor :one
+WITH hapus AS (
+    DELETE FROM siswa_tutor
+    WHERE siswa_id = @siswa_id::uuid AND mapel_id = @mapel_id::bigint AND tutor_id = @tutor_id::uuid
+    RETURNING siswa_id, mapel_id, tutor_id
+)
+SELECT s.nama_siswa, m.nama_mapel, u.nama
+FROM hapus
+JOIN siswa s ON s.id = hapus.siswa_id
+JOIN mapel m ON m.id = hapus.mapel_id
+JOIN users u ON u.id = hapus.tutor_id;
+
 -- name: ListPertemuanTutor :many
 SELECT p.id, p.status, p.catatan, p.mapel_id, m.nama_mapel, p.lokasi, p.tanggal, p.jam_mulai, p.durasi_menit
 FROM pertemuan p
@@ -136,23 +176,23 @@ WHERE tm.user_id = @tutor_id::uuid AND m.is_active;
 
 -- name: ListCalonSiswaByTutor :many
 SELECT s.id, s.nama_siswa, s.kelas, s.jenjang_id, j.nama_jenjang, j.default_durasi_menit
-FROM mapel_tutor tm
-JOIN mapel m ON m.id = tm.mapel_id
-JOIN tarif_siswa ts ON ts.mapel_id = m.id
-JOIN siswa s ON s.id = ts.siswa_id AND s.jenjang_id = ts.jenjang_id
+FROM siswa_tutor st
+JOIN mapel m ON m.id = st.mapel_id
+JOIN siswa s ON s.id = st.siswa_id
+JOIN tarif_siswa ts ON ts.siswa_id = s.id AND ts.mapel_id = m.id AND ts.jenjang_id = s.jenjang_id
 JOIN jenjang j ON j.id = s.jenjang_id
-WHERE tm.user_id = @tutor_id::uuid AND m.id = @mapel_id::bigint AND m.is_active AND s.is_active
+WHERE st.tutor_id = @tutor_id::uuid AND m.id = @mapel_id::bigint AND m.is_active AND s.is_active
   AND (sqlc.narg(search)::text IS NULL OR s.nama_siswa ILIKE '%' || sqlc.narg(search)::text || '%')
 ORDER BY LOWER(s.nama_siswa), s.id
 LIMIT sqlc.arg(lim) OFFSET sqlc.arg(off);
 
 -- name: CountCalonSiswaByTutor :one
 SELECT COUNT(*)
-FROM mapel_tutor tm
-JOIN mapel m ON m.id = tm.mapel_id
-JOIN tarif_siswa ts ON ts.mapel_id = m.id
-JOIN siswa s ON s.id = ts.siswa_id AND s.jenjang_id = ts.jenjang_id
-WHERE tm.user_id = @tutor_id::uuid AND m.id = @mapel_id::bigint AND m.is_active AND s.is_active
+FROM siswa_tutor st
+JOIN mapel m ON m.id = st.mapel_id
+JOIN siswa s ON s.id = st.siswa_id
+JOIN tarif_siswa ts ON ts.siswa_id = s.id AND ts.mapel_id = m.id AND ts.jenjang_id = s.jenjang_id
+WHERE st.tutor_id = @tutor_id::uuid AND m.id = @mapel_id::bigint AND m.is_active AND s.is_active
   AND (sqlc.narg(search)::text IS NULL OR s.nama_siswa ILIKE '%' || sqlc.narg(search)::text || '%');
 
 -- name: ListSiswaByTutor :many

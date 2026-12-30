@@ -422,8 +422,21 @@ func (r *Repository) ListTarif(ctx context.Context, siswaID uuid.UUID) ([]TarifS
 		}
 	}
 
+	tutorRows, err := r.q.ListTutorSiswa(ctx, siswaID)
+	if err != nil {
+		return nil, fmt.Errorf("ambil tutor siswa: %w", err)
+	}
+	tutor := make(map[int64][]TutorSiswa, len(rows))
+	for _, row := range tutorRows {
+		tutor[row.MapelID] = append(tutor[row.MapelID], TutorSiswa{TutorID: row.ID, NamaTutor: row.Nama})
+	}
+
 	list := make([]TarifSiswaItem, 0, len(rows))
 	for _, row := range rows {
+		t := tutor[row.MapelID]
+		if t == nil {
+			t = []TutorSiswa{}
+		}
 		list = append(list, TarifSiswaItem{
 			ID:          row.ID,
 			JenjangID:   row.JenjangID,
@@ -432,6 +445,7 @@ func (r *Repository) ListTarif(ctx context.Context, siswaID uuid.UUID) ([]TarifS
 			NamaMapel:   row.NamaMapel,
 			Tarif:       row.Tarif,
 			Catatan:     row.Catatan,
+			Tutor:       t,
 		})
 	}
 	return list, nil
@@ -481,12 +495,39 @@ func (r *Repository) UpdateTarif(ctx context.Context, t UpdateTarif) (TarifSiswa
 }
 
 func (r *Repository) DeleteTarif(ctx context.Context, id uuid.UUID) error {
-	rows, err := r.q.DeleteTarifSiswa(ctx, id)
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("mulai transaksi hapus tarif siswa: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	q := r.q.WithTx(tx)
+
+	tarif, err := q.LockTarifSiswaSatuMapel(ctx, id)
+	if err != nil {
+		return fmt.Errorf("kunci tarif siswa: %w", err)
+	}
+
+	rows, err := q.DeleteTarifSiswa(ctx, id)
 	if err != nil {
 		return fmt.Errorf("hapus tarif siswa: %w", err)
 	}
 	if rows == 0 {
 		return ErrTarifTidakDitemukan
+	}
+
+	if len(tarif) == 1 {
+		err := q.DeleteTutorSiswaMapel(ctx, sqlc.DeleteTutorSiswaMapelParams{
+			SiswaID: tarif[0].SiswaID,
+			MapelID: tarif[0].MapelID,
+		})
+		if err != nil {
+			return fmt.Errorf("hapus tutor siswa: %w", err)
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit hapus tarif siswa: %w", err)
 	}
 	return nil
 }

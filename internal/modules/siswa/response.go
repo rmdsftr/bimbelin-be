@@ -60,4 +60,10 @@ type TarifSiswaItem struct {
 	NamaMapel   string          `json:"nama_mapel"`
 	Tarif       decimal.Decimal `json:"tarif"`
 	Catatan     *string         `json:"catatan"`
+	Tutor       []TutorSiswa    `json:"tutor"`
+}
+
+type TutorSiswa struct {
+	TutorID   uuid.UUID `json:"tutor_id"`
+	NamaTutor string    `json:"nama_tutor"`
 }

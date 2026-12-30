@@ -13,7 +13,7 @@ import (
 )
 
 type pertemuanService interface {
-	CreatePertemuan(ctx context.Context, n NewPertemuan) (PertemuanDibuat, error)
+	CreatePertemuan(ctx context.Context, a identity.Actor, n NewPertemuan) (PertemuanDibuat, error)
 	GetListPertemuan(ctx context.Context, f PertemuanFilter) ([]RingkasanPertemuan, int64, error)
 	GetDetailPertemuan(ctx context.Context, a identity.Actor, id uuid.UUID) (DataDetail, error)
 	UbahPertemuan(ctx context.Context, a identity.Actor, u UbahPertemuan) (DataDetail, error)
@@ -40,7 +40,7 @@ func (h *Handler) CreatePertemuan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	created, err := h.svc.CreatePertemuan(r.Context(), pertemuan)
+	created, err := h.svc.CreatePertemuan(r.Context(), actor, pertemuan)
 	if err != nil {
 		httpx.WriteError(w, r, errorCreatePertemuan(actor, err))
 		return

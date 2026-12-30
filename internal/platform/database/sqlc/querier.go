@@ -74,6 +74,7 @@ type Querier interface {
 	DeleteMateri(ctx context.Context, id int64) error
 	DeleteSiswa(ctx context.Context, id uuid.UUID) (int64, error)
 	DeleteTarifSiswa(ctx context.Context, id uuid.UUID) (int64, error)
+	DeleteTutorSiswaMapel(ctx context.Context, arg DeleteTutorSiswaMapelParams) error
 	DeleteUser(ctx context.Context, id uuid.UUID) (*string, error)
 	FinalkanPenilaianPertemuan(ctx context.Context, pertemuanID uuid.UUID) error
 	GantiPassword(ctx context.Context, arg GantiPasswordParams) (int64, error)
@@ -128,6 +129,7 @@ type Querier interface {
 	HapusPertemuanSiswa(ctx context.Context, id uuid.UUID) error
 	HapusPertemuanTutor(ctx context.Context, id uuid.UUID) error
 	HapusSemuaDokumentasiPertemuan(ctx context.Context, pertemuanID uuid.UUID) ([]string, error)
+	HapusSiswaTutor(ctx context.Context, arg HapusSiswaTutorParams) (HapusSiswaTutorRow, error)
 	HapusTagihan(ctx context.Context, id uuid.UUID) error
 	HapusTutorMapel(ctx context.Context, arg HapusTutorMapelParams) (int64, error)
 	HitungDokumentasiPertemuan(ctx context.Context, pertemuanID uuid.UUID) (int64, error)
@@ -180,6 +182,7 @@ type Querier interface {
 	ListSiswaByTutor(ctx context.Context, arg ListSiswaByTutorParams) ([]ListSiswaByTutorRow, error)
 	ListSiswaCalonTagihan(ctx context.Context, arg ListSiswaCalonTagihanParams) ([]ListSiswaCalonTagihanRow, error)
 	ListSiswaDetailPertemuan(ctx context.Context, pertemuanID uuid.UUID) ([]ListSiswaDetailPertemuanRow, error)
+	ListSiswaDiajar(ctx context.Context, arg ListSiswaDiajarParams) ([]uuid.UUID, error)
 	ListSiswaIDPertemuan(ctx context.Context, pertemuanID uuid.UUID) ([]uuid.UUID, error)
 	ListSiswaPenilaianPertemuan(ctx context.Context, arg ListSiswaPenilaianPertemuanParams) ([]ListSiswaPenilaianPertemuanRow, error)
 	ListSiswaUntukAbsensi(ctx context.Context, pertemuanID uuid.UUID) ([]ListSiswaUntukAbsensiRow, error)
@@ -192,6 +195,8 @@ type Querier interface {
 	ListTutorCalonHonor(ctx context.Context, arg ListTutorCalonHonorParams) ([]ListTutorCalonHonorRow, error)
 	ListTutorDetailPertemuan(ctx context.Context, pertemuanID uuid.UUID) ([]ListTutorDetailPertemuanRow, error)
 	ListTutorIDPertemuan(ctx context.Context, pertemuanID uuid.UUID) ([]uuid.UUID, error)
+	ListTutorSiswa(ctx context.Context, siswaID uuid.UUID) ([]ListTutorSiswaRow, error)
+	ListTutorUntukSiswa(ctx context.Context, arg ListTutorUntukSiswaParams) ([]ListTutorUntukSiswaRow, error)
 	ListUsers(ctx context.Context, arg ListUsersParams) ([]ListUsersRow, error)
 	LockFotoUser(ctx context.Context, id uuid.UUID) (*string, error)
 	LockHonorUntukUbah(ctx context.Context, id uuid.UUID) (LockHonorUntukUbahRow, error)
@@ -210,6 +215,8 @@ type Querier interface {
 	LockStatusSiswa(ctx context.Context, id uuid.UUID) (bool, error)
 	LockStatusUser(ctx context.Context, id uuid.UUID) (bool, error)
 	LockTagihanUntukUbah(ctx context.Context, id uuid.UUID) (LockTagihanUntukUbahRow, error)
+	LockTarifSiswaSatuMapel(ctx context.Context, id uuid.UUID) ([]LockTarifSiswaSatuMapelRow, error)
+	LockTarifUntukTutor(ctx context.Context, arg LockTarifUntukTutorParams) ([]uuid.UUID, error)
 	LockTutorPertemuan(ctx context.Context, arg LockTutorPertemuanParams) ([]LockTutorPertemuanRow, error)
 	LockTutorTerdaftarPertemuan(ctx context.Context, pertemuanID uuid.UUID) ([]uuid.UUID, error)
 	MapelDipakai(ctx context.Context, id int64) (bool, error)
@@ -232,6 +239,7 @@ type Querier interface {
 	SiswaAdaUntukPenilaian(ctx context.Context, id uuid.UUID) (bool, error)
 	SiswaDiLuarRentang(ctx context.Context, arg SiswaDiLuarRentangParams) (bool, error)
 	TambahMateriPertemuan(ctx context.Context, arg TambahMateriPertemuanParams) error
+	TambahSiswaTutor(ctx context.Context, arg TambahSiswaTutorParams) ([]TambahSiswaTutorRow, error)
 	TambahTutorMapel(ctx context.Context, arg TambahTutorMapelParams) ([]TambahTutorMapelRow, error)
 	TandaiAbsensiPertemuan(ctx context.Context, id uuid.UUID) error
 	TutorAda(ctx context.Context, id uuid.UUID) (bool, error)

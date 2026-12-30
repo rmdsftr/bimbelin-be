@@ -27,6 +27,18 @@ func (r *Repository) LockCalonSiswa(ctx context.Context, mapelID int64, ids []uu
 	return siswa, nil
 }
 
+func (r *Repository) ListSiswaDiajar(ctx context.Context, tutorID uuid.UUID, mapelID int64, ids []uuid.UUID) ([]uuid.UUID, error) {
+	diajar, err := r.q.ListSiswaDiajar(ctx, sqlc.ListSiswaDiajarParams{
+		TutorID: tutorID,
+		MapelID: mapelID,
+		Ids:     ids,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("ambil siswa yang diajar tutor: %w", err)
+	}
+	return diajar, nil
+}
+
 func (r *Repository) LockSiswaTerdaftar(ctx context.Context, pertemuanID uuid.UUID) ([]uuid.UUID, error) {
 	ids, err := r.q.LockSiswaTerdaftarPertemuan(ctx, pertemuanID)
 	if err != nil {

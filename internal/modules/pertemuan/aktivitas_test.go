@@ -114,7 +114,7 @@ func TestAktivitasTercatat(t *testing.T) {
 		want     string
 	}{
 		{test: "tambah pertemuan", want: "Menambah " + sebutan, jalankan: func(s *Service, id uuid.UUID) error {
-			_, err := s.CreatePertemuan(ctx, NewPertemuan{MapelID: 1, SiswaIDs: []uuid.UUID{uuid.New()}, Tutor: []NewTutor{{TutorID: andi}}, Tanggal: jadwal.Tanggal, MulaiMenit: jadwal.MulaiMenit, DurasiMenit: jadwal.DurasiMenit, CreatedBy: owner.UserID})
+			_, err := s.CreatePertemuan(ctx, owner, NewPertemuan{MapelID: 1, SiswaIDs: []uuid.UUID{uuid.New()}, Tutor: []NewTutor{{TutorID: andi}}, Tanggal: jadwal.Tanggal, MulaiMenit: jadwal.MulaiMenit, DurasiMenit: jadwal.DurasiMenit, CreatedBy: owner.UserID})
 			return err
 		}},
 		{test: "batalkan", want: "Membatalkan " + sebutan, jalankan: func(s *Service, id uuid.UUID) error {

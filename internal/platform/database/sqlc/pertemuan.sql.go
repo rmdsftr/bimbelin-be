@@ -1145,6 +1145,37 @@ func (q *Queries) ListSiswaDetailPertemuan(ctx context.Context, pertemuanID uuid
 	return items, nil
 }
 
+const listSiswaDiajar = `-- name: ListSiswaDiajar :many
+SELECT siswa_id FROM siswa_tutor
+WHERE tutor_id = $1::uuid AND mapel_id = $2::bigint AND siswa_id = ANY($3::uuid[])
+`
+
+type ListSiswaDiajarParams struct {
+	TutorID uuid.UUID   `json:"tutor_id"`
+	MapelID int64       `json:"mapel_id"`
+	Ids     []uuid.UUID `json:"ids"`
+}
+
+func (q *Queries) ListSiswaDiajar(ctx context.Context, arg ListSiswaDiajarParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listSiswaDiajar, arg.TutorID, arg.MapelID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var siswa_id uuid.UUID
+		if err := rows.Scan(&siswa_id); err != nil {
+			return nil, err
+		}
+		items = append(items, siswa_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSiswaIDPertemuan = `-- name: ListSiswaIDPertemuan :many
 SELECT siswa_id FROM pertemuan_siswa WHERE pertemuan_id = $1
 `

@@ -12,6 +12,7 @@ import (
 
 type siswaRepository interface {
 	LockCalonSiswa(ctx context.Context, mapelID int64, ids []uuid.UUID) ([]CalonSiswa, error)
+	ListSiswaDiajar(ctx context.Context, tutorID uuid.UUID, mapelID int64, ids []uuid.UUID) ([]uuid.UUID, error)
 	LockSiswaTerdaftar(ctx context.Context, pertemuanID uuid.UUID) ([]uuid.UUID, error)
 	CariBentrokSiswa(ctx context.Context, kecuali uuid.UUID, ids []uuid.UUID, j JadwalPertemuan) (BentrokJadwal, bool, error)
 	ListSiswaID(ctx context.Context, pertemuanID uuid.UUID) ([]uuid.UUID, error)
@@ -49,6 +50,9 @@ func (s *Service) TambahSiswaPertemuan(ctx context.Context, a identity.Actor, id
 		}
 		siswa, err := pilihSiswa(siswaIDs, calon, terdaftar)
 		if err != nil {
+			return err
+		}
+		if err := cekSiswaDiajar(ctx, tx, a, p.MapelID, siswa); err != nil {
 			return err
 		}
 		if len(terdaftar)+len(siswa) > maksSiswa {
@@ -169,6 +173,26 @@ func pilihSiswa(ids []uuid.UUID, calon []CalonSiswa, terdaftar []uuid.UUID) ([]S
 		siswa = append(siswa, SiswaBaru{ID: uuid.New(), SiswaID: id, Nama: c.Nama, Tarif: *c.Tarif})
 	}
 	return siswa, nil
+}
+
+func cekSiswaDiajar(ctx context.Context, tx repository, a identity.Actor, mapelID int64, siswa []SiswaBaru) error {
+	if a.IsOwner {
+		return nil
+	}
+	ids := make([]uuid.UUID, 0, len(siswa))
+	for _, s := range siswa {
+		ids = append(ids, s.SiswaID)
+	}
+	diajar, err := tx.ListSiswaDiajar(ctx, a.UserID, mapelID, ids)
+	if err != nil {
+		return err
+	}
+	for _, s := range siswa {
+		if !slices.Contains(diajar, s.SiswaID) {
+			return &SiswaBukanAjaran{Nama: s.Nama}
+		}
+	}
+	return nil
 }
 
 func jumlahTarif(siswa []SiswaBaru) decimal.Decimal {

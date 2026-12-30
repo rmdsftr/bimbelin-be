@@ -196,6 +196,20 @@ func (q *Queries) DeleteTarifSiswa(ctx context.Context, id uuid.UUID) (int64, er
 	return result.RowsAffected(), nil
 }
 
+const deleteTutorSiswaMapel = `-- name: DeleteTutorSiswaMapel :exec
+DELETE FROM siswa_tutor WHERE siswa_id = $1::uuid AND mapel_id = $2::bigint
+`
+
+type DeleteTutorSiswaMapelParams struct {
+	SiswaID uuid.UUID `json:"siswa_id"`
+	MapelID int64     `json:"mapel_id"`
+}
+
+func (q *Queries) DeleteTutorSiswaMapel(ctx context.Context, arg DeleteTutorSiswaMapelParams) error {
+	_, err := q.db.Exec(ctx, deleteTutorSiswaMapel, arg.SiswaID, arg.MapelID)
+	return err
+}
+
 const getRentangKelasJenjang = `-- name: GetRentangKelasJenjang :one
 SELECT nama_jenjang, kelas_min, kelas_max FROM jenjang WHERE id = $1 FOR SHARE
 `
@@ -446,6 +460,40 @@ func (q *Queries) ListTarifSiswa(ctx context.Context, siswaID uuid.UUID) ([]List
 	return items, nil
 }
 
+const listTutorSiswa = `-- name: ListTutorSiswa :many
+SELECT st.mapel_id, u.id, u.nama
+FROM siswa_tutor st
+JOIN users u ON u.id = st.tutor_id
+WHERE st.siswa_id = $1 AND u.is_active
+ORDER BY st.mapel_id, LOWER(u.nama), u.id
+`
+
+type ListTutorSiswaRow struct {
+	MapelID int64     `json:"mapel_id"`
+	ID      uuid.UUID `json:"id"`
+	Nama    string    `json:"nama"`
+}
+
+func (q *Queries) ListTutorSiswa(ctx context.Context, siswaID uuid.UUID) ([]ListTutorSiswaRow, error) {
+	rows, err := q.db.Query(ctx, listTutorSiswa, siswaID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTutorSiswaRow{}
+	for rows.Next() {
+		var i ListTutorSiswaRow
+		if err := rows.Scan(&i.MapelID, &i.ID, &i.Nama); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockSiswaUntukUbah = `-- name: LockSiswaUntukUbah :one
 SELECT jenjang_id, kelas FROM siswa WHERE id = $1 FOR NO KEY UPDATE
 `
@@ -471,6 +519,40 @@ func (q *Queries) LockStatusSiswa(ctx context.Context, id uuid.UUID) (bool, erro
 	var is_active bool
 	err := row.Scan(&is_active)
 	return is_active, err
+}
+
+const lockTarifSiswaSatuMapel = `-- name: LockTarifSiswaSatuMapel :many
+SELECT ts.id, ts.siswa_id, ts.mapel_id
+FROM tarif_siswa ts
+WHERE (ts.siswa_id, ts.mapel_id) = (SELECT t.siswa_id, t.mapel_id FROM tarif_siswa t WHERE t.id = $1::uuid)
+ORDER BY ts.id
+FOR UPDATE OF ts
+`
+
+type LockTarifSiswaSatuMapelRow struct {
+	ID      uuid.UUID `json:"id"`
+	SiswaID uuid.UUID `json:"siswa_id"`
+	MapelID int64     `json:"mapel_id"`
+}
+
+func (q *Queries) LockTarifSiswaSatuMapel(ctx context.Context, id uuid.UUID) ([]LockTarifSiswaSatuMapelRow, error) {
+	rows, err := q.db.Query(ctx, lockTarifSiswaSatuMapel, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LockTarifSiswaSatuMapelRow{}
+	for rows.Next() {
+		var i LockTarifSiswaSatuMapelRow
+		if err := rows.Scan(&i.ID, &i.SiswaID, &i.MapelID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const pertemuanTerjadwalSiswa = `-- name: PertemuanTerjadwalSiswa :one

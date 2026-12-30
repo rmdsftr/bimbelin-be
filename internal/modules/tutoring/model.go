@@ -13,6 +13,18 @@ type PerubahanTutor struct {
 	NamaTutor []string
 }
 
+type SiswaTutorBaru struct {
+	SiswaID  uuid.UUID
+	MapelID  int64
+	TutorIDs []uuid.UUID
+}
+
+type PerubahanSiswaTutor struct {
+	NamaSiswa string
+	NamaMapel string
+	NamaTutor []string
+}
+
 type ListTutorMapelParams struct {
 	Search  string
 	Status  string

@@ -29,11 +29,11 @@ type pertemuanRepository interface {
 	HitungRingkasan(ctx context.Context, id uuid.UUID) error
 }
 
-func (s *Service) CreatePertemuan(ctx context.Context, n NewPertemuan) (PertemuanDibuat, error) {
+func (s *Service) CreatePertemuan(ctx context.Context, a identity.Actor, n NewPertemuan) (PertemuanDibuat, error) {
 	var dibuat PertemuanDibuat
 	var untukEmail PertemuanEmail
 	err := s.repo.WithTx(ctx, "simpan pertemuan", func(tx repository) error {
-		p, err := siapkanPertemuan(ctx, tx, n)
+		p, err := siapkanPertemuan(ctx, tx, a, n)
 		if err != nil {
 			return err
 		}
@@ -54,7 +54,7 @@ func (s *Service) CreatePertemuan(ctx context.Context, n NewPertemuan) (Pertemua
 	return dibuat, nil
 }
 
-func siapkanPertemuan(ctx context.Context, tx repository, n NewPertemuan) (PertemuanBaru, error) {
+func siapkanPertemuan(ctx context.Context, tx repository, a identity.Actor, n NewPertemuan) (PertemuanBaru, error) {
 	mapel, err := tx.GetMapel(ctx, n.MapelID)
 	if err != nil {
 		return PertemuanBaru{}, err
@@ -79,6 +79,9 @@ func siapkanPertemuan(ctx context.Context, tx repository, n NewPertemuan) (Perte
 	}
 	siswa, err := pilihSiswa(n.SiswaIDs, calonSiswa, nil)
 	if err != nil {
+		return PertemuanBaru{}, err
+	}
+	if err := cekSiswaDiajar(ctx, tx, a, n.MapelID, siswa); err != nil {
 		return PertemuanBaru{}, err
 	}
 

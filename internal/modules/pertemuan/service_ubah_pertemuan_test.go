@@ -22,6 +22,8 @@ type fakeUbahRepo struct {
 	jadwal       JadwalPertemuan
 	tutor        []uuid.UUID
 	siswa        []uuid.UUID
+	bukanAjaran  []uuid.UUID
+	cekDiajar    []uuid.UUID
 	absensi      *time.Time
 	foto         int64
 	bentrokTutor bool
@@ -120,6 +122,11 @@ func (r *fakeUbahRepo) LockCalonSiswa(ctx context.Context, mapelID int64, ids []
 		calon = append(calon, CalonSiswa{ID: id, Nama: "Citra", Aktif: true, Tarif: &tarif})
 	}
 	return calon, nil
+}
+
+func (r *fakeUbahRepo) ListSiswaDiajar(ctx context.Context, tutorID uuid.UUID, mapelID int64, ids []uuid.UUID) ([]uuid.UUID, error) {
+	r.cekDiajar = append(r.cekDiajar, tutorID)
+	return slices.DeleteFunc(slices.Clone(ids), func(id uuid.UUID) bool { return slices.Contains(r.bukanAjaran, id) }), nil
 }
 
 func (r *fakeUbahRepo) TambahSiswa(ctx context.Context, id uuid.UUID, siswa []SiswaBaru) error {

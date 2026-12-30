@@ -17,6 +17,10 @@ WHERE s.id = ANY(@ids::uuid[])
 ORDER BY s.id
 FOR NO KEY UPDATE OF s;
 
+-- name: ListSiswaDiajar :many
+SELECT siswa_id FROM siswa_tutor
+WHERE tutor_id = @tutor_id::uuid AND mapel_id = @mapel_id::bigint AND siswa_id = ANY(@ids::uuid[]);
+
 -- name: LockTutorTerdaftarPertemuan :many
 SELECT u.id
 FROM users u

@@ -194,6 +194,14 @@ func (e *SiswaNonaktif) Error() string {
 	return fmt.Sprintf("siswa %s nonaktif", e.Nama)
 }
 
+type SiswaBukanAjaran struct {
+	Nama string
+}
+
+func (e *SiswaBukanAjaran) Error() string {
+	return fmt.Sprintf("siswa %s tidak diajar tutor ini di mapel", e.Nama)
+}
+
 type SiswaTanpaTarif struct {
 	Nama string
 }

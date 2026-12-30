@@ -76,7 +76,7 @@ func TestPenerimaEmailPertemuan(t *testing.T) {
 			for _, tutorID := range tutor {
 				n.Tutor = append(n.Tutor, NewTutor{TutorID: tutorID})
 			}
-			_, err := s.CreatePertemuan(context.Background(), n)
+			_, err := s.CreatePertemuan(context.Background(), identity.Actor{UserID: pelaku, IsOwner: pelaku == owner}, n)
 			return err
 		}
 	}

@@ -168,6 +168,114 @@ func (r *Repository) HapusTutorMapel(ctx context.Context, mapelID int64, userID 
 	return PerubahanTutor{NamaMapel: tutor.NamaMapel, NamaTutor: []string{tutor.Nama}}, nil
 }
 
+func (r *Repository) TambahSiswaTutor(ctx context.Context, b SiswaTutorBaru) (PerubahanSiswaTutor, error) {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return PerubahanSiswaTutor{}, fmt.Errorf("mulai transaksi tambah tutor siswa: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	q := r.q.WithTx(tx)
+
+	aktif, err := q.CekMapelAktif(ctx, b.MapelID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return PerubahanSiswaTutor{}, ErrMapelTidakDitemukan
+	}
+	if err != nil {
+		return PerubahanSiswaTutor{}, fmt.Errorf("cek mapel: %w", err)
+	}
+	if !aktif {
+		return PerubahanSiswaTutor{}, ErrMapelNonaktif
+	}
+
+	siswa, err := q.GetSiswaUntukTarif(ctx, b.SiswaID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return PerubahanSiswaTutor{}, ErrSiswaTidakDitemukan
+	}
+	if err != nil {
+		return PerubahanSiswaTutor{}, fmt.Errorf("ambil siswa: %w", err)
+	}
+	if !siswa.IsActive {
+		return PerubahanSiswaTutor{}, ErrSiswaNonaktif
+	}
+
+	tarif, err := q.LockTarifUntukTutor(ctx, sqlc.LockTarifUntukTutorParams{
+		SiswaID: b.SiswaID,
+		MapelID: b.MapelID,
+	})
+	if err != nil {
+		return PerubahanSiswaTutor{}, fmt.Errorf("cek tarif siswa: %w", err)
+	}
+	if len(tarif) == 0 {
+		return PerubahanSiswaTutor{}, ErrSiswaTanpaTarif
+	}
+
+	if err := cekTutorPengajar(ctx, q, b); err != nil {
+		return PerubahanSiswaTutor{}, err
+	}
+
+	rows, err := q.TambahSiswaTutor(ctx, sqlc.TambahSiswaTutorParams{
+		SiswaID:  b.SiswaID,
+		MapelID:  b.MapelID,
+		TutorIds: b.TutorIDs,
+	})
+	if err != nil {
+		return PerubahanSiswaTutor{}, fmt.Errorf("tambah tutor siswa: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return PerubahanSiswaTutor{}, fmt.Errorf("commit tambah tutor siswa: %w", err)
+	}
+
+	var p PerubahanSiswaTutor
+	for _, row := range rows {
+		p.NamaSiswa = row.NamaSiswa
+		p.NamaMapel = row.NamaMapel
+		p.NamaTutor = append(p.NamaTutor, row.Nama)
+	}
+	return p, nil
+}
+
+func cekTutorPengajar(ctx context.Context, q *sqlc.Queries, b SiswaTutorBaru) error {
+	rows, err := q.ListTutorUntukSiswa(ctx, sqlc.ListTutorUntukSiswaParams{
+		MapelID: b.MapelID,
+		Ids:     b.TutorIDs,
+	})
+	if err != nil {
+		return fmt.Errorf("cek tutor mapel: %w", err)
+	}
+
+	pengajar := make(map[uuid.UUID]sqlc.ListTutorUntukSiswaRow, len(rows))
+	for _, row := range rows {
+		pengajar[row.ID] = row
+	}
+	for _, id := range b.TutorIDs {
+		tutor, ok := pengajar[id]
+		if !ok {
+			return &TutorBukanPengajar{ID: id}
+		}
+		if !tutor.IsActive {
+			return &TutorNonaktif{Nama: tutor.Nama}
+		}
+	}
+	return nil
+}
+
+func (r *Repository) HapusSiswaTutor(ctx context.Context, siswaID uuid.UUID, mapelID int64, tutorID uuid.UUID) (PerubahanSiswaTutor, error) {
+	row, err := r.q.HapusSiswaTutor(ctx, sqlc.HapusSiswaTutorParams{
+		SiswaID: siswaID,
+		MapelID: mapelID,
+		TutorID: tutorID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return PerubahanSiswaTutor{}, ErrBukanTutorSiswa
+	}
+	if err != nil {
+		return PerubahanSiswaTutor{}, fmt.Errorf("hapus tutor siswa: %w", err)
+	}
+	return PerubahanSiswaTutor{NamaSiswa: row.NamaSiswa, NamaMapel: row.NamaMapel, NamaTutor: []string{row.Nama}}, nil
+}
+
 func (r *Repository) GetListPertemuanTutor(ctx context.Context, f PertemuanTutorFilter) ([]PertemuanTutor, int64, error) {
 	dari := tanggalOpsional(f.TanggalDari)
 	sampai := tanggalOpsional(f.TanggalSampai)

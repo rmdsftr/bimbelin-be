@@ -114,6 +114,13 @@ JOIN mapel m ON m.id = t.mapel_id
 WHERE t.siswa_id = $1
 ORDER BY j.urutan, LOWER(m.nama_mapel), t.id;
 
+-- name: ListTutorSiswa :many
+SELECT st.mapel_id, u.id, u.nama
+FROM siswa_tutor st
+JOIN users u ON u.id = st.tutor_id
+WHERE st.siswa_id = $1 AND u.is_active
+ORDER BY st.mapel_id, LOWER(u.nama), u.id;
+
 -- name: SiswaAda :one
 SELECT EXISTS (SELECT 1 FROM siswa WHERE id = $1);
 
@@ -137,6 +144,16 @@ SELECT t.id, t.siswa_id, t.jenjang_id, j.nama_jenjang, t.mapel_id, m.nama_mapel,
 FROM t
 JOIN jenjang j ON j.id = t.jenjang_id
 JOIN mapel m ON m.id = t.mapel_id;
+
+-- name: LockTarifSiswaSatuMapel :many
+SELECT ts.id, ts.siswa_id, ts.mapel_id
+FROM tarif_siswa ts
+WHERE (ts.siswa_id, ts.mapel_id) = (SELECT t.siswa_id, t.mapel_id FROM tarif_siswa t WHERE t.id = @id::uuid)
+ORDER BY ts.id
+FOR UPDATE OF ts;
+
+-- name: DeleteTutorSiswaMapel :exec
+DELETE FROM siswa_tutor WHERE siswa_id = @siswa_id::uuid AND mapel_id = @mapel_id::bigint;
 
 -- name: DeleteTarifSiswa :execrows
 DELETE FROM tarif_siswa WHERE id = $1;

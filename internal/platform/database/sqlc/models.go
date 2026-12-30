@@ -337,6 +337,12 @@ type Siswa struct {
 	Nickname  string             `json:"nickname"`
 }
 
+type SiswaTutor struct {
+	SiswaID uuid.UUID `json:"siswa_id"`
+	MapelID int64     `json:"mapel_id"`
+	TutorID uuid.UUID `json:"tutor_id"`
+}
+
 type Tagihan struct {
 	ID        uuid.UUID          `json:"id"`
 	Nomor     string             `json:"nomor"`

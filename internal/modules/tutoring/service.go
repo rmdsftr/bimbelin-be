@@ -19,6 +19,8 @@ type repository interface {
 	TambahTutorMapel(ctx context.Context, mapelID int64, ids []uuid.UUID) (PerubahanTutor, error)
 	GetListTutorMapel(ctx context.Context, f TutorMapelFilter) ([]MapelTutor, int64, error)
 	HapusTutorMapel(ctx context.Context, mapelID int64, userID uuid.UUID) (PerubahanTutor, error)
+	TambahSiswaTutor(ctx context.Context, b SiswaTutorBaru) (PerubahanSiswaTutor, error)
+	HapusSiswaTutor(ctx context.Context, siswaID uuid.UUID, mapelID int64, tutorID uuid.UUID) (PerubahanSiswaTutor, error)
 	GetListPertemuanTutor(ctx context.Context, f PertemuanTutorFilter) ([]PertemuanTutor, int64, error)
 	TutorAda(ctx context.Context, id uuid.UUID) (bool, error)
 	GetListMapelTutor(ctx context.Context, tutorID uuid.UUID, paging pagination.Params) ([]MapelPerTutor, int64, error)
@@ -46,25 +48,9 @@ func (s *Service) TambahTutorMapel(ctx context.Context, aktorID uuid.UUID, body 
 	if body.MapelID < 1 {
 		return HasilTambahTutor{}, httpx.BadRequest("Mapel wajib dipilih", nil)
 	}
-	if len(body.UserIDs) < 1 {
-		return HasilTambahTutor{}, httpx.BadRequest("Daftar tutor tidak boleh kosong", nil)
-	}
-	if len(body.UserIDs) > 100 {
-		return HasilTambahTutor{}, httpx.BadRequest("Maksimal 100 tutor sekali tambah", nil)
-	}
-
-	ids := make([]uuid.UUID, 0, len(body.UserIDs))
-	seen := make(map[uuid.UUID]struct{}, len(body.UserIDs))
-	for i, raw := range body.UserIDs {
-		id, err := uuid.Parse(strings.TrimSpace(raw))
-		if err != nil {
-			return HasilTambahTutor{}, httpx.BadRequest(fmt.Sprintf("Id tutor ke-%d tidak valid", i+1), err)
-		}
-		if _, ok := seen[id]; ok {
-			return HasilTambahTutor{}, httpx.BadRequest(fmt.Sprintf("Tutor dengan id %s dikirim lebih dari sekali", id), nil)
-		}
-		seen[id] = struct{}{}
-		ids = append(ids, id)
+	ids, err := validasiIDTutor(body.UserIDs)
+	if err != nil {
+		return HasilTambahTutor{}, err
 	}
 
 	perubahan, err := s.repo.TambahTutorMapel(ctx, body.MapelID, ids)
@@ -112,6 +98,59 @@ func (s *Service) HapusTutorMapel(ctx context.Context, aktorID uuid.UUID, mapelI
 	}
 
 	s.aktivitas.Catat(ctx, aktorID, fmt.Sprintf("Menghapus tutor %s dari mapel %s", strings.Join(perubahan.NamaTutor, ", "), perubahan.NamaMapel))
+	return nil
+}
+
+func (s *Service) TambahSiswaTutor(ctx context.Context, aktorID uuid.UUID, body TambahSiswaTutorRequest) (HasilTambahTutor, error) {
+	baru, err := validasiSiswaTutor(body)
+	if err != nil {
+		return HasilTambahTutor{}, err
+	}
+
+	perubahan, err := s.repo.TambahSiswaTutor(ctx, baru)
+	if err != nil {
+		var bukanPengajar *TutorBukanPengajar
+		var nonaktif *TutorNonaktif
+		switch {
+		case errors.Is(err, ErrMapelTidakDitemukan):
+			return HasilTambahTutor{}, httpx.BadRequest("Mapel tidak ditemukan", err)
+		case errors.Is(err, ErrMapelNonaktif):
+			return HasilTambahTutor{}, httpx.BadRequest("Mapel sudah nonaktif", err)
+		case errors.Is(err, ErrSiswaTidakDitemukan):
+			return HasilTambahTutor{}, httpx.BadRequest("Siswa tidak ditemukan", err)
+		case errors.Is(err, ErrSiswaNonaktif):
+			return HasilTambahTutor{}, httpx.BadRequest("Siswa sudah nonaktif", err)
+		case errors.Is(err, ErrSiswaTanpaTarif):
+			return HasilTambahTutor{}, httpx.BadRequest("Siswa belum punya tarif untuk mapel ini", err)
+		case errors.As(err, &bukanPengajar):
+			return HasilTambahTutor{}, httpx.BadRequest(fmt.Sprintf("Tutor dengan id %s tidak terdaftar di mapel ini", bukanPengajar.ID), err)
+		case errors.As(err, &nonaktif):
+			return HasilTambahTutor{}, httpx.BadRequest(fmt.Sprintf("Tutor %s sudah nonaktif", nonaktif.Nama), err)
+		}
+		return HasilTambahTutor{}, err
+	}
+
+	if len(perubahan.NamaTutor) > 0 {
+		s.aktivitas.Catat(ctx, aktorID, fmt.Sprintf("Menambah tutor %s untuk %s %s", strings.Join(perubahan.NamaTutor, ", "), perubahan.NamaMapel, perubahan.NamaSiswa))
+	}
+
+	ditambahkan := int64(len(perubahan.NamaTutor))
+	return HasilTambahTutor{
+		Ditambahkan:    ditambahkan,
+		SudahTerdaftar: int64(len(baru.TutorIDs)) - ditambahkan,
+	}, nil
+}
+
+func (s *Service) HapusSiswaTutor(ctx context.Context, aktorID, siswaID uuid.UUID, mapelID int64, tutorID uuid.UUID) error {
+	perubahan, err := s.repo.HapusSiswaTutor(ctx, siswaID, mapelID, tutorID)
+	if errors.Is(err, ErrBukanTutorSiswa) {
+		return httpx.NotFound("Tutor tidak mengajar siswa ini di mapel tersebut", err)
+	}
+	if err != nil {
+		return err
+	}
+
+	s.aktivitas.Catat(ctx, aktorID, fmt.Sprintf("Menghapus tutor %s dari %s %s", strings.Join(perubahan.NamaTutor, ", "), perubahan.NamaMapel, perubahan.NamaSiswa))
 	return nil
 }
 
@@ -214,6 +253,45 @@ func buildFilter(p ListTutorMapelParams) (TutorMapelFilter, error) {
 	}
 
 	return f, nil
+}
+
+func validasiSiswaTutor(body TambahSiswaTutorRequest) (SiswaTutorBaru, error) {
+	siswaID, err := uuid.Parse(strings.TrimSpace(body.SiswaID))
+	if err != nil {
+		return SiswaTutorBaru{}, httpx.BadRequest("siswa_id tidak valid", err)
+	}
+	if body.MapelID < 1 {
+		return SiswaTutorBaru{}, httpx.BadRequest("Mapel wajib dipilih", nil)
+	}
+	ids, err := validasiIDTutor(body.TutorIDs)
+	if err != nil {
+		return SiswaTutorBaru{}, err
+	}
+	return SiswaTutorBaru{SiswaID: siswaID, MapelID: body.MapelID, TutorIDs: ids}, nil
+}
+
+func validasiIDTutor(input []string) ([]uuid.UUID, error) {
+	if len(input) < 1 {
+		return nil, httpx.BadRequest("Daftar tutor tidak boleh kosong", nil)
+	}
+	if len(input) > 100 {
+		return nil, httpx.BadRequest("Maksimal 100 tutor sekali tambah", nil)
+	}
+
+	ids := make([]uuid.UUID, 0, len(input))
+	seen := make(map[uuid.UUID]struct{}, len(input))
+	for i, raw := range input {
+		id, err := uuid.Parse(strings.TrimSpace(raw))
+		if err != nil {
+			return nil, httpx.BadRequest(fmt.Sprintf("Id tutor ke-%d tidak valid", i+1), err)
+		}
+		if _, ok := seen[id]; ok {
+			return nil, httpx.BadRequest(fmt.Sprintf("Tutor dengan id %s dikirim lebih dari sekali", id), nil)
+		}
+		seen[id] = struct{}{}
+		ids = append(ids, id)
+	}
+	return ids, nil
 }
 
 func buildPertemuanFilter(tutorID uuid.UUID, p ListPertemuanTutorParams) (PertemuanTutorFilter, error) {

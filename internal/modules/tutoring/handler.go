@@ -16,6 +16,8 @@ type service interface {
 	TambahTutorMapel(ctx context.Context, aktorID uuid.UUID, body TambahTutorMapelRequest) (HasilTambahTutor, error)
 	GetListTutorMapel(ctx context.Context, p ListTutorMapelParams) ([]MapelTutor, int64, error)
 	HapusTutorMapel(ctx context.Context, aktorID uuid.UUID, mapelID int64, userID uuid.UUID) error
+	TambahSiswaTutor(ctx context.Context, aktorID uuid.UUID, body TambahSiswaTutorRequest) (HasilTambahTutor, error)
+	HapusSiswaTutor(ctx context.Context, aktorID, siswaID uuid.UUID, mapelID int64, tutorID uuid.UUID) error
 	GetListPertemuanTutor(ctx context.Context, a identity.Actor, tutorID uuid.UUID, p ListPertemuanTutorParams) ([]PertemuanTutor, int64, error)
 	GetListMapelTutor(ctx context.Context, a identity.Actor, tutorID uuid.UUID, paging pagination.Params) ([]MapelPerTutor, int64, error)
 	GetListSiswaTutor(ctx context.Context, a identity.Actor, f SiswaTutorFilter) ([]SiswaPerTutor, int64, error)
@@ -129,6 +131,61 @@ func (h *Handler) HapusTutorMapel(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httpx.WriteResponse(w, http.StatusOK, "Tutor berhasil dihapus dari mapel", nil)
+}
+
+func (h *Handler) TambahSiswaTutor(w http.ResponseWriter, r *http.Request) {
+	actor, err := auth.CurrentUser(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	var body TambahSiswaTutorRequest
+	if err := httpx.BindBody(w, r, &body); err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	hasil, err := h.svc.TambahSiswaTutor(r.Context(), actor.UserID, body)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	httpx.WriteResponse(w, http.StatusOK, "Tutor berhasil ditambahkan ke siswa", hasil)
+}
+
+func (h *Handler) HapusSiswaTutor(w http.ResponseWriter, r *http.Request) {
+	siswaID, err := httpx.PathUUID(r, "siswa_id")
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	mapelID, err := httpx.PathInt64(r, "mapel_id")
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	tutorID, err := httpx.PathUUID(r, "tutor_id")
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	actor, err := auth.CurrentUser(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	if err := h.svc.HapusSiswaTutor(r.Context(), actor.UserID, siswaID, mapelID, tutorID); err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	httpx.WriteResponse(w, http.StatusOK, "Tutor berhasil dihapus dari siswa", nil)
 }
 
 func (h *Handler) ListPertemuanTutor(w http.ResponseWriter, r *http.Request) {
