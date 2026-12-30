@@ -130,7 +130,7 @@ func (s *Service) HapusDokumentasi(ctx context.Context, a identity.Actor, id, do
 		if err != nil {
 			return err
 		}
-		if !a.IsOwner && dihapus.PengunggahID != a.UserID {
+		if !a.BolehAkses(dihapus.PengunggahID) {
 			return ErrBukanPengunggah
 		}
 

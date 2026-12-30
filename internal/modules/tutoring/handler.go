@@ -8,6 +8,7 @@ import (
 
 	"bimbelin/internal/helpers/pagination"
 	"bimbelin/internal/platform/httpx"
+	"bimbelin/internal/platform/identity"
 	"bimbelin/internal/platform/middleware/auth"
 )
 
@@ -15,9 +16,9 @@ type service interface {
 	TambahTutorMapel(ctx context.Context, body TambahTutorMapelRequest) (HasilTambahTutor, error)
 	GetListTutorMapel(ctx context.Context, p ListTutorMapelParams) ([]MapelTutor, int64, error)
 	HapusTutorMapel(ctx context.Context, mapelID int64, userID uuid.UUID) error
-	GetListPertemuanTutor(ctx context.Context, tutorID uuid.UUID, p ListPertemuanTutorParams) ([]PertemuanTutor, int64, error)
-	GetListMapelTutor(ctx context.Context, tutorID uuid.UUID, paging pagination.Params) ([]MapelPerTutor, int64, error)
-	GetListSiswaTutor(ctx context.Context, f SiswaTutorFilter) ([]SiswaPerTutor, int64, error)
+	GetListPertemuanTutor(ctx context.Context, a identity.Actor, tutorID uuid.UUID, p ListPertemuanTutorParams) ([]PertemuanTutor, int64, error)
+	GetListMapelTutor(ctx context.Context, a identity.Actor, tutorID uuid.UUID, paging pagination.Params) ([]MapelPerTutor, int64, error)
+	GetListSiswaTutor(ctx context.Context, a identity.Actor, f SiswaTutorFilter) ([]SiswaPerTutor, int64, error)
 	GetListCalonSiswa(ctx context.Context, f CalonSiswaFilter) ([]CalonSiswa, int64, error)
 }
 
@@ -76,13 +77,19 @@ func (h *Handler) ListMapelTutor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	actor, err := auth.CurrentUser(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
 	paging, err := pagination.FromRequest(r)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
 
-	items, total, err := h.svc.GetListMapelTutor(r.Context(), tutorID, paging)
+	items, total, err := h.svc.GetListMapelTutor(r.Context(), actor, tutorID, paging)
 	if err != nil {
 		httpx.WriteError(w, r, errorTutor(err))
 		return
@@ -119,6 +126,12 @@ func (h *Handler) ListPertemuanTutor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	actor, err := auth.CurrentUser(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
 	paging, err := pagination.FromRequest(r)
 	if err != nil {
 		httpx.WriteError(w, r, err)
@@ -126,7 +139,7 @@ func (h *Handler) ListPertemuanTutor(w http.ResponseWriter, r *http.Request) {
 	}
 
 	q := r.URL.Query()
-	items, total, err := h.svc.GetListPertemuanTutor(r.Context(), tutorID, ListPertemuanTutorParams{
+	items, total, err := h.svc.GetListPertemuanTutor(r.Context(), actor, tutorID, ListPertemuanTutorParams{
 		TanggalDari:   q.Get("tanggal_dari"),
 		TanggalSampai: q.Get("tanggal_sampai"),
 		Status:        q["status"],
@@ -150,6 +163,12 @@ func (h *Handler) ListSiswaTutor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	actor, err := auth.CurrentUser(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
 	paging, err := pagination.FromRequest(r)
 	if err != nil {
 		httpx.WriteError(w, r, err)
@@ -162,7 +181,7 @@ func (h *Handler) ListSiswaTutor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	items, total, err := h.svc.GetListSiswaTutor(r.Context(), SiswaTutorFilter{
+	items, total, err := h.svc.GetListSiswaTutor(r.Context(), actor, SiswaTutorFilter{
 		TutorID: tutorID,
 		Search:  httpx.QueryString(r, "search"),
 		MapelID: mapelID,

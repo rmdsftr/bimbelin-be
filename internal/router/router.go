@@ -8,6 +8,7 @@ import (
 
 	"bimbelin/internal/modules/akun"
 	"bimbelin/internal/modules/dashboard"
+	"bimbelin/internal/modules/health"
 	"bimbelin/internal/modules/honor"
 	"bimbelin/internal/modules/laporan"
 	"bimbelin/internal/modules/master"
@@ -51,6 +52,7 @@ func New(db *pgxpool.Pool, rdb *redis.Client, cfg config.Config, email *mailer.R
 	honorSvc := honor.NewService(honor.NewRepository(db, q, r2), email)
 	laporanSvc := laporan.NewService(laporan.NewRepository(db, q), ai.NewGemini(cfg.AI))
 	dashboardSvc := dashboard.NewService(dashboard.NewRepository(q))
+	healthSvc := health.NewService(health.NewRepository(db))
 
 	g := newGuards(auth.New(tokens, userSvc))
 
@@ -76,7 +78,11 @@ func New(db *pgxpool.Pool, rdb *redis.Client, cfg config.Config, email *mailer.R
 	handler = logger.New(handler)
 	handler = requestid.New(handler)
 
-	return handler
+	root := http.NewServeMux()
+	healthRoutes(root, l, health.NewHandler(healthSvc))
+	root.Handle("/", handler)
+
+	return root
 }
 
 func notFound(w http.ResponseWriter, r *http.Request) {

@@ -311,7 +311,7 @@ func validasiPenilaianBaru(a auth.Actor, body CreatePenilaianRequest) (NewPenila
 		return NewPenilaian{}, httpx.BadRequest("Id tutor tidak valid", err)
 	}
 
-	if !a.IsOwner && tutorID != a.UserID {
+	if !a.BolehAkses(tutorID) {
 		return NewPenilaian{}, httpx.Forbidden("Kamu hanya bisa membuat penilaian atas namamu sendiri")
 	}
 

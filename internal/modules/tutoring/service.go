@@ -12,6 +12,7 @@ import (
 
 	"bimbelin/internal/helpers/pagination"
 	"bimbelin/internal/platform/httpx"
+	"bimbelin/internal/platform/identity"
 )
 
 type repository interface {
@@ -99,7 +100,11 @@ func (s *Service) HapusTutorMapel(ctx context.Context, mapelID int64, userID uui
 	return err
 }
 
-func (s *Service) GetListPertemuanTutor(ctx context.Context, tutorID uuid.UUID, p ListPertemuanTutorParams) ([]PertemuanTutor, int64, error) {
+func (s *Service) GetListPertemuanTutor(ctx context.Context, a identity.Actor, tutorID uuid.UUID, p ListPertemuanTutorParams) ([]PertemuanTutor, int64, error) {
+	if !a.BolehAkses(tutorID) {
+		return nil, 0, httpx.Forbidden("Kamu hanya bisa melihat pertemuan milikmu sendiri")
+	}
+
 	f, err := buildPertemuanFilter(tutorID, p)
 	if err != nil {
 		return nil, 0, err
@@ -117,7 +122,11 @@ func (s *Service) GetListPertemuanTutor(ctx context.Context, tutorID uuid.UUID, 
 	return items, total, nil
 }
 
-func (s *Service) GetListMapelTutor(ctx context.Context, tutorID uuid.UUID, paging pagination.Params) ([]MapelPerTutor, int64, error) {
+func (s *Service) GetListMapelTutor(ctx context.Context, a identity.Actor, tutorID uuid.UUID, paging pagination.Params) ([]MapelPerTutor, int64, error) {
+	if !a.BolehAkses(tutorID) {
+		return nil, 0, httpx.Forbidden("Kamu hanya bisa melihat mapel milikmu sendiri")
+	}
+
 	items, total, err := s.repo.GetListMapelTutor(ctx, tutorID, paging)
 	if err != nil {
 		return nil, 0, err
@@ -130,7 +139,11 @@ func (s *Service) GetListMapelTutor(ctx context.Context, tutorID uuid.UUID, pagi
 	return items, total, nil
 }
 
-func (s *Service) GetListSiswaTutor(ctx context.Context, f SiswaTutorFilter) ([]SiswaPerTutor, int64, error) {
+func (s *Service) GetListSiswaTutor(ctx context.Context, a identity.Actor, f SiswaTutorFilter) ([]SiswaPerTutor, int64, error) {
+	if !a.BolehAkses(f.TutorID) {
+		return nil, 0, httpx.Forbidden("Kamu hanya bisa melihat siswa milikmu sendiri")
+	}
+
 	items, total, err := s.repo.GetListSiswaTutor(ctx, f)
 	if err != nil {
 		return nil, 0, err

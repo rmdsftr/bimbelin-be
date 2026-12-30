@@ -196,13 +196,11 @@ func (s *Service) GetDetailHonor(ctx context.Context, a auth.Actor, id uuid.UUID
 	if err != nil {
 		return DetailHonor{}, err
 	}
-	if !a.IsOwner {
-		if detail.Tutor.TutorID != a.UserID {
-			return DetailHonor{}, httpx.Forbidden("Kamu hanya bisa melihat honor milikmu sendiri")
-		}
-		if detail.Status != statusFinal {
-			return DetailHonor{}, httpx.NotFound("Honor tidak ditemukan", nil)
-		}
+	if !a.BolehAkses(detail.Tutor.TutorID) {
+		return DetailHonor{}, httpx.Forbidden("Kamu hanya bisa melihat honor milikmu sendiri")
+	}
+	if !a.IsOwner && detail.Status != statusFinal {
+		return DetailHonor{}, httpx.NotFound("Honor tidak ditemukan", nil)
 	}
 	return detail, nil
 }
@@ -491,7 +489,7 @@ func (s *Service) GetListHonor(ctx context.Context, p ListHonorParams) ([]HonorL
 }
 
 func (s *Service) GetListHonorTutor(ctx context.Context, a auth.Actor, tutorID uuid.UUID, p ListHonorParams) ([]HonorListItem, int64, error) {
-	if !a.IsOwner && a.UserID != tutorID {
+	if !a.BolehAkses(tutorID) {
 		return nil, 0, httpx.Forbidden("Kamu hanya bisa melihat honor milikmu sendiri")
 	}
 
