@@ -1,6 +1,7 @@
 package honor
 
 import (
+	"io"
 	"time"
 
 	"github.com/google/uuid"
@@ -61,7 +62,15 @@ type PembayaranBaru struct {
 	Jumlah       decimal.Decimal
 	TanggalBayar *time.Time
 	Catatan      *string
+	Bukti        *BuktiBaru
 	CreatedBy    uuid.UUID
+}
+
+type BuktiBaru struct {
+	Key         string
+	Isi         io.Reader
+	Ukuran      int64
+	ContentType string
 }
 
 type PembayaranTercatat struct {

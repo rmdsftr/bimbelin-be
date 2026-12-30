@@ -1,9 +1,11 @@
 package honor
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"mime/multipart"
 	"slices"
 	"strings"
 	"time"
@@ -11,13 +13,15 @@ import (
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 
+	"bimbelin/internal/helpers/photo"
 	"bimbelin/internal/platform/httpx"
 	"bimbelin/internal/platform/middleware/auth"
 )
 
 const (
-	maksItemHonor = 500
-	statusFinal   = "final"
+	maksItemHonor   = 500
+	maksUkuranBukti = 10 << 20
+	statusFinal     = "final"
 )
 
 var batasNominal = decimal.New(1, 16)
@@ -343,6 +347,13 @@ func (s *Service) CatatPembayaran(ctx context.Context, createdBy uuid.UUID, body
 		return DetailHonor{}, err
 	}
 
+	bukti, tutup, err := siapkanBukti(ctx, p.HonorID, body.Bukti)
+	if err != nil {
+		return DetailHonor{}, err
+	}
+	defer tutup()
+	p.Bukti = bukti
+
 	tercatat, err := s.repo.CatatPembayaran(ctx, p)
 	var melebihi *PembayaranMelebihiSisa
 	var sebelum *TanggalBayarSebelumHonor
@@ -412,6 +423,63 @@ func validasiPembayaran(createdBy uuid.UUID, body CatatPembayaranRequest) (Pemba
 		Catatan:      catatan,
 		CreatedBy:    createdBy,
 	}, nil
+}
+
+func siapkanBukti(ctx context.Context, honorID uuid.UUID, headers []*multipart.FileHeader) (*BuktiBaru, func(), error) {
+	if len(headers) == 0 {
+		return nil, func() {}, nil
+	}
+	if len(headers) > 1 {
+		return nil, nil, httpx.BadRequest("Bukti pembayaran hanya boleh satu foto", nil)
+	}
+
+	fh := headers[0]
+	if fh.Size > maksUkuranBukti {
+		return nil, nil, buktiTerlaluBesar(nil)
+	}
+
+	f, err := fh.Open()
+	if err != nil {
+		return nil, nil, fmt.Errorf("buka bukti pembayaran honor: %w", err)
+	}
+	tutup := func() { f.Close() }
+
+	format, ok, err := photo.Detect(f)
+	if err != nil {
+		tutup()
+		return nil, nil, fmt.Errorf("baca bukti pembayaran honor: %w", err)
+	}
+	if !ok {
+		tutup()
+		return nil, nil, httpx.BadRequest("Bukti pembayaran harus berformat JPG, PNG, WEBP, atau HEIC", nil)
+	}
+
+	bukti := &BuktiBaru{Isi: f, Ukuran: fh.Size}
+	if format == photo.HEIC {
+		jpeg, err := photo.HEICToJPEG(ctx, f)
+		if err != nil {
+			tutup()
+			return nil, nil, heicError(err)
+		}
+		format, bukti.Isi, bukti.Ukuran = photo.JPEG, bytes.NewReader(jpeg), int64(len(jpeg))
+	}
+	bukti.Key = fmt.Sprintf("honor/%s/%s.%s", honorID, uuid.New(), format.Extension)
+	bukti.ContentType = format.ContentType
+	return bukti, tutup, nil
+}
+
+func buktiTerlaluBesar(cause error) error {
+	return httpx.BadRequest(fmt.Sprintf("Bukti pembayaran maksimal %d MB", maksUkuranBukti>>20), cause)
+}
+
+func heicError(err error) error {
+	switch {
+	case errors.Is(err, photo.ErrHEICTooLarge):
+		return httpx.BadRequest(fmt.Sprintf("Resolusi foto HEIC maksimal %d megapiksel, coba pakai JPG atau PNG", photo.MaxHEICMegapixels), err)
+	case errors.Is(err, photo.ErrHEICUnreadable):
+		return httpx.BadRequest("Foto HEIC ini tidak bisa dibaca, coba pakai JPG atau PNG", err)
+	}
+	return fmt.Errorf("ubah bukti pembayaran heic: %w", err)
 }
 
 func (s *Service) GetListHonor(ctx context.Context, p ListHonorParams) ([]HonorListItem, int64, error) {

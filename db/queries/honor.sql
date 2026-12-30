@@ -131,7 +131,7 @@ WHERE hi.honor_id = $1
 ORDER BY p.tanggal, p.jam_mulai, hi.id;
 
 -- name: ListPembayaranHonor :many
-SELECT pb.id, pb.tanggal_bayar, pb.jumlah, pb.catatan, pb.created_by, u.nama AS nama_pencatat, pb.created_at
+SELECT pb.id, pb.tanggal_bayar, pb.jumlah, pb.catatan, pb.bukti_path, pb.created_by, u.nama AS nama_pencatat, pb.created_at
 FROM pembayaran_honor pb
 LEFT JOIN users u ON u.id = pb.created_by
 WHERE pb.honor_id = $1
@@ -174,5 +174,5 @@ FROM pembayaran_honor
 WHERE honor_id = $1;
 
 -- name: CreatePembayaranHonor :exec
-INSERT INTO pembayaran_honor (id, honor_id, tanggal_bayar, jumlah, catatan, created_by)
-VALUES (@id::uuid, @honor_id::uuid, @tanggal_bayar::date, @jumlah::numeric, sqlc.narg(catatan)::text, @created_by::uuid);
+INSERT INTO pembayaran_honor (id, honor_id, tanggal_bayar, jumlah, catatan, bukti_path, created_by)
+VALUES (@id::uuid, @honor_id::uuid, @tanggal_bayar::date, @jumlah::numeric, sqlc.narg(catatan)::text, sqlc.narg(bukti_path)::text, @created_by::uuid);

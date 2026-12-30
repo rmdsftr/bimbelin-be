@@ -2,14 +2,26 @@ package honor
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
+	"strings"
+	"time"
 
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 
 	"bimbelin/internal/helpers/pagination"
 	"bimbelin/internal/platform/httpx"
 	"bimbelin/internal/platform/middleware/auth"
+)
+
+const (
+	batasWaktuUpload = 2 * time.Minute
+	memoriMultipart  = 10 << 20
+	maksRequestBukti = maksUkuranBukti + 1<<20
 )
 
 type service interface {
@@ -266,8 +278,11 @@ func (h *Handler) CatatPembayaran(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var body CatatPembayaranRequest
-	if err := httpx.BindBody(w, r, &body); err != nil {
+	body, err := bacaFormPembayaran(w, r)
+	if r.MultipartForm != nil {
+		defer r.MultipartForm.RemoveAll()
+	}
+	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
@@ -279,6 +294,59 @@ func (h *Handler) CatatPembayaran(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httpx.WriteResponse(w, http.StatusCreated, "Pembayaran berhasil dicatat", detail)
+}
+
+func bacaFormPembayaran(w http.ResponseWriter, r *http.Request) (CatatPembayaranRequest, error) {
+	rc := http.NewResponseController(w)
+	batas := time.Now().Add(batasWaktuUpload)
+	_ = rc.SetReadDeadline(batas)
+	_ = rc.SetWriteDeadline(batas)
+
+	r.Body = http.MaxBytesReader(w, r.Body, maksRequestBukti)
+	if err := r.ParseMultipartForm(memoriMultipart); err != nil {
+		var sizeErr *http.MaxBytesError
+		switch {
+		case errors.As(err, &sizeErr):
+			return CatatPembayaranRequest{}, buktiTerlaluBesar(err)
+		case errors.Is(err, http.ErrNotMultipart):
+			return CatatPembayaranRequest{}, httpx.BadRequest("Request harus berupa multipart/form-data", err)
+		}
+		return CatatPembayaranRequest{}, httpx.BadRequest("Form tidak valid", err)
+	}
+
+	form := r.MultipartForm
+	for _, k := range slices.Sorted(maps.Keys(form.File)) {
+		if k != "bukti" {
+			return CatatPembayaranRequest{}, httpx.BadRequest(fmt.Sprintf("Field %s tidak dikenal", k), nil)
+		}
+	}
+
+	body := CatatPembayaranRequest{Bukti: form.File["bukti"]}
+	for _, k := range slices.Sorted(maps.Keys(form.Value)) {
+		nilai := form.Value[k][0]
+		switch k {
+		case "honor_id":
+			body.HonorID = nilai
+		case "jumlah":
+			if nilai = strings.TrimSpace(nilai); nilai == "" {
+				continue
+			}
+			jumlah, err := decimal.NewFromString(nilai)
+			if err != nil {
+				return CatatPembayaranRequest{}, httpx.BadRequest("Field jumlah berisi tipe data yang tidak valid", err)
+			}
+			body.Jumlah = &jumlah
+		case "tanggal_bayar":
+			body.TanggalBayar = nilai
+		case "catatan":
+			body.Catatan = nilai
+		case "bukti":
+			return CatatPembayaranRequest{}, httpx.BadRequest("Bukti pembayaran harus berupa file", nil)
+		default:
+			return CatatPembayaranRequest{}, httpx.BadRequest(fmt.Sprintf("Field %s tidak dikenal", k), nil)
+		}
+	}
+	return body, nil
 }
 
 func pathUUID(r *http.Request, nama string) (uuid.UUID, error) {

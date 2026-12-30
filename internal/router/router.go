@@ -48,7 +48,7 @@ func New(db *pgxpool.Pool, rdb *redis.Client, cfg config.Config, email *mailer.R
 	pertemuanSvc := pertemuan.NewService(pertemuan.NewRepository(db, q), r2, email)
 	penilaianSvc := penilaian.NewService(penilaian.NewRepository(db, q))
 	tagihanSvc := tagihan.NewService(tagihan.NewRepository(db, q))
-	honorSvc := honor.NewService(honor.NewRepository(db, q), email)
+	honorSvc := honor.NewService(honor.NewRepository(db, q, r2), email)
 	laporanSvc := laporan.NewService(laporan.NewRepository(db, q), ai.NewGemini(cfg.AI))
 	dashboardSvc := dashboard.NewService(dashboard.NewRepository(q))
 

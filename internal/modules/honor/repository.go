@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
@@ -16,17 +17,23 @@ import (
 	"bimbelin/internal/platform/database/sqlc"
 )
 
-const jenisNomorHonor = "HNR"
+const (
+	jenisNomorHonor = "HNR"
+	ttlURLBukti     = time.Hour
+	batasHapusBukti = 5 * time.Second
+)
 
 type Repository struct {
-	db *pgxpool.Pool
-	q  *sqlc.Queries
+	db   *pgxpool.Pool
+	q    *sqlc.Queries
+	foto PenyimpananFoto
 }
 
-func NewRepository(db *pgxpool.Pool, q *sqlc.Queries) *Repository {
+func NewRepository(db *pgxpool.Pool, q *sqlc.Queries, foto PenyimpananFoto) *Repository {
 	return &Repository{
-		db: db,
-		q:  q,
+		db:   db,
+		q:    q,
+		foto: foto,
 	}
 }
 
@@ -156,7 +163,7 @@ func (r *Repository) CreateHonor(ctx context.Context, n HonorBaru) (DetailHonor,
 		return DetailHonor{}, err
 	}
 
-	detail, err := bacaDetail(ctx, q, id)
+	detail, err := r.bacaDetail(ctx, q, id)
 	if err != nil {
 		return DetailHonor{}, err
 	}
@@ -262,6 +269,44 @@ func (r *Repository) HapusHonor(ctx context.Context, id uuid.UUID) error {
 }
 
 func (r *Repository) CatatPembayaran(ctx context.Context, p PembayaranBaru) (PembayaranTercatat, error) {
+	if p.Bukti == nil {
+		return r.simpanPembayaran(ctx, p, nil)
+	}
+
+	if err := r.foto.Upload(ctx, p.Bukti.Key, p.Bukti.Isi, p.Bukti.Ukuran, p.Bukti.ContentType); err != nil {
+		r.hapusBukti(ctx, p.Bukti.Key)
+		return PembayaranTercatat{}, fmt.Errorf("upload bukti pembayaran honor: %w", err)
+	}
+
+	tercatat, err := r.simpanPembayaran(ctx, p, &p.Bukti.Key)
+	if err != nil {
+		r.hapusBukti(ctx, p.Bukti.Key)
+		return PembayaranTercatat{}, err
+	}
+	return tercatat, nil
+}
+
+func (r *Repository) hapusBukti(ctx context.Context, key string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), batasHapusBukti)
+	defer cancel()
+
+	if err := r.foto.Hapus(ctx, key); err != nil {
+		slog.ErrorContext(ctx, "hapus bukti pembayaran honor gagal", slog.String("key", key), slog.Any("error", err))
+	}
+}
+
+func (r *Repository) urlBukti(ctx context.Context, key *string) (*string, error) {
+	if key == nil {
+		return nil, nil
+	}
+	url, err := r.foto.URLSementara(ctx, *key, ttlURLBukti)
+	if err != nil {
+		return nil, fmt.Errorf("buat url bukti pembayaran honor: %w", err)
+	}
+	return &url, nil
+}
+
+func (r *Repository) simpanPembayaran(ctx context.Context, p PembayaranBaru, buktiPath *string) (PembayaranTercatat, error) {
 	tercatat := PembayaranTercatat{Jumlah: p.Jumlah}
 	detail, err := r.dalamKunciHonor(ctx, p.HonorID, "catat pembayaran honor", func(q *sqlc.Queries, h sqlc.LockHonorUntukUbahRow) error {
 		hitung, err := q.HitungTerbayarHonor(ctx, p.HonorID)
@@ -280,6 +325,7 @@ func (r *Repository) CatatPembayaran(ctx context.Context, p PembayaranBaru) (Pem
 			TanggalBayar: pgtype.Date{Time: tanggal, Valid: true},
 			Jumlah:       p.Jumlah,
 			Catatan:      p.Catatan,
+			BuktiPath:    buktiPath,
 			CreatedBy:    p.CreatedBy,
 		}); err != nil {
 			return fmt.Errorf("simpan pembayaran honor: %w", err)
@@ -347,7 +393,7 @@ func (r *Repository) dalamKunciHonor(ctx context.Context, id uuid.UUID, nama str
 		return DetailHonor{}, err
 	}
 
-	detail, err := bacaDetail(ctx, q, id)
+	detail, err := r.bacaDetail(ctx, q, id)
 	if err != nil {
 		return DetailHonor{}, err
 	}
@@ -461,7 +507,7 @@ func (r *Repository) GetDetailHonor(ctx context.Context, id uuid.UUID) (DetailHo
 	}
 	defer tx.Rollback(ctx)
 
-	detail, err := bacaDetail(ctx, r.q.WithTx(tx), id)
+	detail, err := r.bacaDetail(ctx, r.q.WithTx(tx), id)
 	if err != nil {
 		return DetailHonor{}, err
 	}
@@ -472,7 +518,7 @@ func (r *Repository) GetDetailHonor(ctx context.Context, id uuid.UUID) (DetailHo
 	return detail, nil
 }
 
-func bacaDetail(ctx context.Context, q *sqlc.Queries, id uuid.UUID) (DetailHonor, error) {
+func (r *Repository) bacaDetail(ctx context.Context, q *sqlc.Queries, id uuid.UUID) (DetailHonor, error) {
 	h, err := q.GetHonor(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return DetailHonor{}, ErrHonorTidakDitemukan
@@ -511,11 +557,16 @@ func bacaDetail(ctx context.Context, q *sqlc.Queries, id uuid.UUID) (DetailHonor
 
 	pembayaran := make([]PembayaranHonor, 0, len(bayarRows))
 	for _, row := range bayarRows {
+		bukti, err := r.urlBukti(ctx, row.BuktiPath)
+		if err != nil {
+			return DetailHonor{}, err
+		}
 		pembayaran = append(pembayaran, PembayaranHonor{
 			PembayaranID: row.ID,
 			TanggalBayar: row.TanggalBayar.Time.Format("2006-01-02"),
 			Jumlah:       row.Jumlah,
 			Catatan:      row.Catatan,
+			BuktiURL:     bukti,
 			DicatatOleh:  pembuatDari(row.CreatedBy, row.NamaPencatat),
 			CreatedAt:    row.CreatedAt.Time,
 		})

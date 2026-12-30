@@ -244,6 +244,7 @@ type PembayaranHonor struct {
 	Catatan      *string            `json:"catatan"`
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 	CreatedBy    *uuid.UUID         `json:"created_by"`
+	BuktiPath    *string            `json:"bukti_path"`
 }
 
 type PembayaranTagihan struct {

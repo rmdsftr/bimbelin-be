@@ -141,6 +141,8 @@ func (r *Repository) GetKeuangan(ctx context.Context, p Periode) (Keuangan, erro
 		UangMasuk:       row.UangMasuk,
 		UangKeluar:      row.UangKeluar,
 		PendapatanOwner: row.BagiHasilOwner.Add(row.HonorOwner),
+		BagiHasilOwner:  row.BagiHasilOwner,
+		HonorOwner:      row.HonorOwner,
 		SisaTagihan:     row.SisaTagihan,
 		SisaHonor:       row.SisaHonor,
 	}, nil

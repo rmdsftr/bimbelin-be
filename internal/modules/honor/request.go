@@ -1,6 +1,8 @@
 package honor
 
 import (
+	"mime/multipart"
+
 	"bimbelin/internal/helpers/optional"
 
 	"github.com/shopspring/decimal"
@@ -27,8 +29,9 @@ type TambahItemRequest struct {
 }
 
 type CatatPembayaranRequest struct {
-	HonorID      string           `json:"honor_id"`
-	Jumlah       *decimal.Decimal `json:"jumlah"`
-	TanggalBayar string           `json:"tanggal_bayar"`
-	Catatan      string           `json:"catatan"`
+	HonorID      string
+	Jumlah       *decimal.Decimal
+	TanggalBayar string
+	Catatan      string
+	Bukti        []*multipart.FileHeader
 }

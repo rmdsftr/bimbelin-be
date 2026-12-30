@@ -61,6 +61,8 @@ type Keuangan struct {
 	UangMasuk       decimal.Decimal `json:"uang_masuk"`
 	UangKeluar      decimal.Decimal `json:"uang_keluar"`
 	PendapatanOwner decimal.Decimal `json:"pendapatan_owner"`
+	BagiHasilOwner  decimal.Decimal `json:"bagi_hasil_owner"`
+	HonorOwner      decimal.Decimal `json:"honor_owner"`
 	SisaTagihan     decimal.Decimal `json:"sisa_tagihan"`
 	SisaHonor       decimal.Decimal `json:"sisa_honor"`
 }

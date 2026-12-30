@@ -75,6 +75,7 @@ type PembayaranHonor struct {
 	TanggalBayar string          `json:"tanggal_bayar"`
 	Jumlah       decimal.Decimal `json:"jumlah"`
 	Catatan      *string         `json:"catatan"`
+	BuktiURL     *string         `json:"bukti_url"`
 	DicatatOleh  *Pembuat        `json:"dicatat_oleh"`
 	CreatedAt    time.Time       `json:"created_at"`
 }

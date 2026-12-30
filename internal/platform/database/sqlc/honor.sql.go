@@ -122,8 +122,8 @@ func (q *Queries) CreateHonorItem(ctx context.Context, arg CreateHonorItemParams
 }
 
 const createPembayaranHonor = `-- name: CreatePembayaranHonor :exec
-INSERT INTO pembayaran_honor (id, honor_id, tanggal_bayar, jumlah, catatan, created_by)
-VALUES ($1::uuid, $2::uuid, $3::date, $4::numeric, $5::text, $6::uuid)
+INSERT INTO pembayaran_honor (id, honor_id, tanggal_bayar, jumlah, catatan, bukti_path, created_by)
+VALUES ($1::uuid, $2::uuid, $3::date, $4::numeric, $5::text, $6::text, $7::uuid)
 `
 
 type CreatePembayaranHonorParams struct {
@@ -132,6 +132,7 @@ type CreatePembayaranHonorParams struct {
 	TanggalBayar pgtype.Date     `json:"tanggal_bayar"`
 	Jumlah       decimal.Decimal `json:"jumlah"`
 	Catatan      *string         `json:"catatan"`
+	BuktiPath    *string         `json:"bukti_path"`
 	CreatedBy    uuid.UUID       `json:"created_by"`
 }
 
@@ -142,6 +143,7 @@ func (q *Queries) CreatePembayaranHonor(ctx context.Context, arg CreatePembayara
 		arg.TanggalBayar,
 		arg.Jumlah,
 		arg.Catatan,
+		arg.BuktiPath,
 		arg.CreatedBy,
 	)
 	return err
@@ -558,7 +560,7 @@ func (q *Queries) ListHonorItem(ctx context.Context, honorID uuid.UUID) ([]ListH
 }
 
 const listPembayaranHonor = `-- name: ListPembayaranHonor :many
-SELECT pb.id, pb.tanggal_bayar, pb.jumlah, pb.catatan, pb.created_by, u.nama AS nama_pencatat, pb.created_at
+SELECT pb.id, pb.tanggal_bayar, pb.jumlah, pb.catatan, pb.bukti_path, pb.created_by, u.nama AS nama_pencatat, pb.created_at
 FROM pembayaran_honor pb
 LEFT JOIN users u ON u.id = pb.created_by
 WHERE pb.honor_id = $1
@@ -570,6 +572,7 @@ type ListPembayaranHonorRow struct {
 	TanggalBayar pgtype.Date        `json:"tanggal_bayar"`
 	Jumlah       decimal.Decimal    `json:"jumlah"`
 	Catatan      *string            `json:"catatan"`
+	BuktiPath    *string            `json:"bukti_path"`
 	CreatedBy    *uuid.UUID         `json:"created_by"`
 	NamaPencatat *string            `json:"nama_pencatat"`
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
@@ -589,6 +592,7 @@ func (q *Queries) ListPembayaranHonor(ctx context.Context, honorID uuid.UUID) ([
 			&i.TanggalBayar,
 			&i.Jumlah,
 			&i.Catatan,
+			&i.BuktiPath,
 			&i.CreatedBy,
 			&i.NamaPencatat,
 			&i.CreatedAt,
