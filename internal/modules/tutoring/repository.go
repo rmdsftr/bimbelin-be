@@ -27,10 +27,10 @@ func NewRepository(db *pgxpool.Pool, q *sqlc.Queries) *Repository {
 	}
 }
 
-func (r *Repository) TambahTutorMapel(ctx context.Context, mapelID int64, ids []uuid.UUID) (int64, error) {
+func (r *Repository) TambahTutorMapel(ctx context.Context, mapelID int64, ids []uuid.UUID) (PerubahanTutor, error) {
 	tx, err := r.db.Begin(ctx)
 	if err != nil {
-		return 0, fmt.Errorf("mulai transaksi tambah tutor mapel: %w", err)
+		return PerubahanTutor{}, fmt.Errorf("mulai transaksi tambah tutor mapel: %w", err)
 	}
 	defer tx.Rollback(ctx)
 
@@ -38,18 +38,18 @@ func (r *Repository) TambahTutorMapel(ctx context.Context, mapelID int64, ids []
 
 	aktif, err := q.CekMapelAktif(ctx, mapelID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return 0, ErrMapelTidakDitemukan
+		return PerubahanTutor{}, ErrMapelTidakDitemukan
 	}
 	if err != nil {
-		return 0, fmt.Errorf("cek mapel: %w", err)
+		return PerubahanTutor{}, fmt.Errorf("cek mapel: %w", err)
 	}
 	if !aktif {
-		return 0, ErrMapelNonaktif
+		return PerubahanTutor{}, ErrMapelNonaktif
 	}
 
 	valid, err := q.ListTutorAktifByIDs(ctx, ids)
 	if err != nil {
-		return 0, fmt.Errorf("cek akun tutor: %w", err)
+		return PerubahanTutor{}, fmt.Errorf("cek akun tutor: %w", err)
 	}
 	ada := make(map[uuid.UUID]struct{}, len(valid))
 	for _, id := range valid {
@@ -57,22 +57,28 @@ func (r *Repository) TambahTutorMapel(ctx context.Context, mapelID int64, ids []
 	}
 	for _, id := range ids {
 		if _, ok := ada[id]; !ok {
-			return 0, &TutorTidakValid{ID: id}
+			return PerubahanTutor{}, &TutorTidakValid{ID: id}
 		}
 	}
 
-	ditambahkan, err := q.TambahTutorMapel(ctx, sqlc.TambahTutorMapelParams{
+	rows, err := q.TambahTutorMapel(ctx, sqlc.TambahTutorMapelParams{
 		UserIds: ids,
 		MapelID: mapelID,
 	})
 	if err != nil {
-		return 0, fmt.Errorf("tambah tutor mapel: %w", err)
+		return PerubahanTutor{}, fmt.Errorf("tambah tutor mapel: %w", err)
 	}
 
 	if err := tx.Commit(ctx); err != nil {
-		return 0, fmt.Errorf("commit tambah tutor mapel: %w", err)
+		return PerubahanTutor{}, fmt.Errorf("commit tambah tutor mapel: %w", err)
 	}
-	return ditambahkan, nil
+
+	var p PerubahanTutor
+	for _, row := range rows {
+		p.NamaMapel = row.NamaMapel
+		p.NamaTutor = append(p.NamaTutor, row.Nama)
+	}
+	return p, nil
 }
 
 func (r *Repository) GetListTutorMapel(ctx context.Context, f TutorMapelFilter) ([]MapelTutor, int64, error) {
@@ -134,19 +140,19 @@ func (r *Repository) GetListTutorMapel(ctx context.Context, f TutorMapelFilter) 
 	return list, total, nil
 }
 
-func (r *Repository) HapusTutorMapel(ctx context.Context, mapelID int64, userID uuid.UUID) error {
-	sudahAdaPertemuan, err := r.q.GetTutorMapelUntukHapus(ctx, sqlc.GetTutorMapelUntukHapusParams{
+func (r *Repository) HapusTutorMapel(ctx context.Context, mapelID int64, userID uuid.UUID) (PerubahanTutor, error) {
+	tutor, err := r.q.GetTutorMapelUntukHapus(ctx, sqlc.GetTutorMapelUntukHapusParams{
 		MapelID: mapelID,
 		UserID:  userID,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrTutorTidakTerdaftar
+		return PerubahanTutor{}, ErrTutorTidakTerdaftar
 	}
 	if err != nil {
-		return fmt.Errorf("cek pertemuan tutor mapel: %w", err)
+		return PerubahanTutor{}, fmt.Errorf("cek pertemuan tutor mapel: %w", err)
 	}
-	if sudahAdaPertemuan {
-		return ErrTutorSudahPunyaPertemuan
+	if tutor.SudahAdaPertemuan {
+		return PerubahanTutor{}, ErrTutorSudahPunyaPertemuan
 	}
 
 	rows, err := r.q.HapusTutorMapel(ctx, sqlc.HapusTutorMapelParams{
@@ -154,12 +160,12 @@ func (r *Repository) HapusTutorMapel(ctx context.Context, mapelID int64, userID 
 		UserID:  userID,
 	})
 	if err != nil {
-		return fmt.Errorf("hapus tutor mapel: %w", err)
+		return PerubahanTutor{}, fmt.Errorf("hapus tutor mapel: %w", err)
 	}
 	if rows == 0 {
-		return ErrTutorTidakTerdaftar
+		return PerubahanTutor{}, ErrTutorTidakTerdaftar
 	}
-	return nil
+	return PerubahanTutor{NamaMapel: tutor.NamaMapel, NamaTutor: []string{tutor.Nama}}, nil
 }
 
 func (r *Repository) GetListPertemuanTutor(ctx context.Context, f PertemuanTutorFilter) ([]PertemuanTutor, int64, error) {

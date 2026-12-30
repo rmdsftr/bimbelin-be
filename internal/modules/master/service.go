@@ -12,6 +12,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 )
 
@@ -28,20 +29,26 @@ type repository interface {
 	UpdateMapel(ctx context.Context, id int64, m UpdateMapel) error
 	DeleteMapel(ctx context.Context, id int64) (bool, error)
 	AktifkanMapel(ctx context.Context, id int64) error
-	CreateMateri(ctx context.Context, a auth.Actor, m CreateMateri) error
+	CreateMateri(ctx context.Context, a auth.Actor, m CreateMateri) (Materi, error)
 	GetListMateri(ctx context.Context, f MateriFilter) ([]Materi, int64, error)
-	UpdateMateri(ctx context.Context, a auth.Actor, id int64, m UpdateMateri) error
-	DeleteMateri(ctx context.Context, a auth.Actor, id int64) error
-	UpdateUrutanMateri(ctx context.Context, a auth.Actor, u UpdateUrutanMateri) error
+	UpdateMateri(ctx context.Context, a auth.Actor, id int64, m UpdateMateri) (Materi, error)
+	DeleteMateri(ctx context.Context, a auth.Actor, id int64) (Materi, error)
+	UpdateUrutanMateri(ctx context.Context, a auth.Actor, u UpdateUrutanMateri) (PerubahanUrutan, error)
+}
+
+type pencatatAktivitas interface {
+	Catat(ctx context.Context, userID uuid.UUID, aktivitas string)
 }
 
 type Service struct {
-	repo repository
+	repo      repository
+	aktivitas pencatatAktivitas
 }
 
-func NewService(repo repository) *Service {
+func NewService(repo repository, aktivitas pencatatAktivitas) *Service {
 	return &Service{
-		repo: repo,
+		repo:      repo,
+		aktivitas: aktivitas,
 	}
 }
 
@@ -324,7 +331,8 @@ func (s *Service) CreateMateri(ctx context.Context, a auth.Actor, m CreateMateri
 		}
 	}
 
-	if err := s.repo.CreateMateri(ctx, a, m); err != nil {
+	materi, err := s.repo.CreateMateri(ctx, a, m)
+	if err != nil {
 		switch {
 		case errors.Is(err, ErrMapelTidakDitemukan):
 			return httpx.BadRequest("Mapel tidak ditemukan", err)
@@ -339,6 +347,8 @@ func (s *Service) CreateMateri(ctx context.Context, a auth.Actor, m CreateMateri
 		}
 		return err
 	}
+
+	s.aktivitas.Catat(ctx, a.UserID, fmt.Sprintf("Menambah materi %s di %s %s", materi.Topik, materi.NamaMapel, materi.NamaJenjang))
 	return nil
 }
 
@@ -403,7 +413,8 @@ func (s *Service) UpdateMateri(ctx context.Context, a auth.Actor, id int64, m Up
 		}
 	}
 
-	if err := s.repo.UpdateMateri(ctx, a, id, m); err != nil {
+	lama, err := s.repo.UpdateMateri(ctx, a, id, m)
+	if err != nil {
 		switch {
 		case errors.Is(err, ErrMateriTidakDitemukan):
 			return httpx.NotFound("Materi tidak ditemukan", err)
@@ -416,11 +427,45 @@ func (s *Service) UpdateMateri(ctx context.Context, a auth.Actor, id int64, m Up
 		}
 		return err
 	}
+
+	if perubahan := perubahanMateri(lama, m); perubahan != "" {
+		s.aktivitas.Catat(ctx, a.UserID, fmt.Sprintf("Mengubah %s di %s %s", perubahan, lama.NamaMapel, lama.NamaJenjang))
+	}
 	return nil
 }
 
+func perubahanMateri(lama Materi, m UpdateMateri) string {
+	topikBerubah := m.Topik.Set && m.Topik.V != lama.Topik
+	deskripsiBerubah := m.Deskripsi.Set && teks(m.Deskripsi) != isi(lama.Deskripsi)
+
+	switch {
+	case topikBerubah && deskripsiBerubah:
+		return fmt.Sprintf("materi %s jadi %s beserta deskripsinya", lama.Topik, m.Topik.V)
+	case topikBerubah:
+		return fmt.Sprintf("materi %s jadi %s", lama.Topik, m.Topik.V)
+	case deskripsiBerubah:
+		return "deskripsi materi " + lama.Topik
+	}
+	return ""
+}
+
+func teks(v optional.Value[string]) string {
+	if v.Null {
+		return ""
+	}
+	return v.V
+}
+
+func isi(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
 func (s *Service) DeleteMateri(ctx context.Context, a auth.Actor, id int64) error {
-	if err := s.repo.DeleteMateri(ctx, a, id); err != nil {
+	materi, err := s.repo.DeleteMateri(ctx, a, id)
+	if err != nil {
 		switch {
 		case errors.Is(err, ErrMateriTidakDitemukan):
 			return httpx.NotFound("Materi tidak ditemukan", err)
@@ -433,6 +478,8 @@ func (s *Service) DeleteMateri(ctx context.Context, a auth.Actor, id int64) erro
 		}
 		return err
 	}
+
+	s.aktivitas.Catat(ctx, a.UserID, fmt.Sprintf("Menghapus materi %s di %s %s", materi.Topik, materi.NamaMapel, materi.NamaJenjang))
 	return nil
 }
 
@@ -455,7 +502,8 @@ func (s *Service) UpdateUrutanMateri(ctx context.Context, a auth.Actor, u Update
 		seen[id] = struct{}{}
 	}
 
-	if err := s.repo.UpdateUrutanMateri(ctx, a, u); err != nil {
+	urutan, err := s.repo.UpdateUrutanMateri(ctx, a, u)
+	if err != nil {
 		switch {
 		case errors.Is(err, ErrMapelTidakDitemukan):
 			return httpx.BadRequest("Mapel tidak ditemukan", err)
@@ -467,6 +515,10 @@ func (s *Service) UpdateUrutanMateri(ctx context.Context, a auth.Actor, u Update
 			return httpx.BadRequest("Daftar materi harus berisi semua materi pada mapel dan jenjang ini", err)
 		}
 		return err
+	}
+
+	if urutan.Berubah {
+		s.aktivitas.Catat(ctx, a.UserID, fmt.Sprintf("Mengubah urutan materi %s %s", urutan.NamaMapel, urutan.NamaJenjang))
 	}
 	return nil
 }

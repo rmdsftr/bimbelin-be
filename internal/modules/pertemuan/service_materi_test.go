@@ -57,14 +57,14 @@ func (r *fakeMateriRepo) GetMapel(ctx context.Context, id int64) (MapelPertemuan
 	return MapelPertemuan{Nama: "Matematika", Aktif: !r.nonaktif}, nil
 }
 
-func (r *fakeMateriRepo) BuatMateri(ctx context.Context, mapelID int64, m MateriBaru) (int64, error) {
+func (r *fakeMateriRepo) BuatMateri(ctx context.Context, mapelID int64, m MateriBaru) (MateriDibuat, error) {
 	if err := r.errs["BuatMateri"]; err != nil {
-		return 0, err
+		return MateriDibuat{}, err
 	}
 	id := int64(100 + len(r.dibuat))
 	r.dibuat = append(r.dibuat, m)
 	r.bahanAjar = append(r.bahanAjar, CalonMateri{ID: id, Topik: m.Topik, Aktif: true})
-	return id, nil
+	return MateriDibuat{ID: id, Topik: m.Topik, NamaMapel: "Matematika", NamaJenjang: "SMP"}, nil
 }
 
 func (r *fakeMateriRepo) GantiMateri(ctx context.Context, id uuid.UUID, mapelID int64, ids []int64) error {
@@ -132,7 +132,8 @@ func TestSimpanMateriPertemuan(t *testing.T) {
 			}
 			ids := slices.Clone(c.ids)
 
-			materi, err := NewService(repo, nil, nil).SimpanMateriPertemuan(context.Background(), c.actor, repo.id, ids, c.baru)
+			aktivitas := &fakeAktivitas{}
+			materi, err := NewService(repo, nil, nil, aktivitas).SimpanMateriPertemuan(context.Background(), c.actor, repo.id, ids, c.baru)
 
 			if c.wantStatus != 0 || c.wantErr != nil {
 				if err == nil {
@@ -147,6 +148,9 @@ func TestSimpanMateriPertemuan(t *testing.T) {
 				}
 				if len(repo.dibuat) != 0 || !slices.Equal(repo.terpasang, []int64{2}) {
 					t.Errorf("data berubah: dibuat %v, terpasang %v", repo.dibuat, repo.terpasang)
+				}
+				if len(aktivitas.tercatat) != 0 {
+					t.Errorf("tercatat %v padahal ditolak", aktivitas.tercatat)
 				}
 				return
 			}
@@ -163,6 +167,9 @@ func TestSimpanMateriPertemuan(t *testing.T) {
 			}
 			if len(repo.dibuat) != c.wantDibuat {
 				t.Errorf("materi dibuat = %d, seharusnya %d", len(repo.dibuat), c.wantDibuat)
+			}
+			if len(aktivitas.tercatat) != c.wantDibuat || slices.ContainsFunc(aktivitas.tercatat, func(a string) bool { return a != "Menambah materi "+c.baru.Topik+" di Matematika SMP" }) {
+				t.Errorf("tercatat = %v, seharusnya %d materi baru", aktivitas.tercatat, c.wantDibuat)
 			}
 			if !slices.Equal(ids, c.ids) {
 				t.Errorf("materi_ids berubah jadi %v", ids)

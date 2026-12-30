@@ -53,3 +53,9 @@ type UpdateUrutanMateri struct {
 	JenjangID int64   `json:"jenjang_id"`
 	IDs       []int64 `json:"ids"`
 }
+
+type PerubahanUrutan struct {
+	NamaMapel   string
+	NamaJenjang string
+	Berubah     bool
+}

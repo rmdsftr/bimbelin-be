@@ -6,6 +6,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 
+	"bimbelin/internal/modules/aktivitas"
 	"bimbelin/internal/modules/akun"
 	"bimbelin/internal/modules/dashboard"
 	"bimbelin/internal/modules/health"
@@ -41,16 +42,17 @@ func New(db *pgxpool.Pool, rdb *redis.Client, cfg config.Config, email *mailer.R
 	r2 := storage.NewR2(cfg.Cloudflare)
 	l := newLimits(ratelimit.New(rdb), ratelimit.PerIP(cfg.Server.TrustedProxies))
 
-	userSvc := users.NewService(users.NewRepository(db, q, r2), email)
-	akunSvc := akun.NewService(akun.NewRepository(db, q), tokens, userSvc, oauth.NewGoogle(cfg.Google), l.password, email)
-	masterSvc := master.NewService(master.NewRepository(db, q))
-	siswaSvc := siswa.NewService(siswa.NewRepository(db, q))
-	tutoringSvc := tutoring.NewService(tutoring.NewRepository(db, q))
-	pertemuanSvc := pertemuan.NewService(pertemuan.NewRepository(db, q), r2, email)
-	penilaianSvc := penilaian.NewService(penilaian.NewRepository(db, q))
-	tagihanSvc := tagihan.NewService(tagihan.NewRepository(db, q))
-	honorSvc := honor.NewService(honor.NewRepository(db, q, r2), email)
-	laporanSvc := laporan.NewService(laporan.NewRepository(db, q), ai.NewGemini(cfg.AI))
+	aktivitasSvc := aktivitas.NewService(aktivitas.NewRepository(q))
+	userSvc := users.NewService(users.NewRepository(db, q, r2), email, aktivitasSvc)
+	akunSvc := akun.NewService(akun.NewRepository(db, q), tokens, userSvc, oauth.NewGoogle(cfg.Google), l.password, email, aktivitasSvc)
+	masterSvc := master.NewService(master.NewRepository(db, q), aktivitasSvc)
+	siswaSvc := siswa.NewService(siswa.NewRepository(db, q), aktivitasSvc)
+	tutoringSvc := tutoring.NewService(tutoring.NewRepository(db, q), aktivitasSvc)
+	pertemuanSvc := pertemuan.NewService(pertemuan.NewRepository(db, q), r2, email, aktivitasSvc)
+	penilaianSvc := penilaian.NewService(penilaian.NewRepository(db, q), aktivitasSvc)
+	tagihanSvc := tagihan.NewService(tagihan.NewRepository(db, q), aktivitasSvc)
+	honorSvc := honor.NewService(honor.NewRepository(db, q, r2), email, aktivitasSvc)
+	laporanSvc := laporan.NewService(laporan.NewRepository(db, q), ai.NewGemini(cfg.AI), aktivitasSvc)
 	dashboardSvc := dashboard.NewService(dashboard.NewRepository(q))
 	healthSvc := health.NewService(health.NewRepository(db))
 
@@ -70,6 +72,7 @@ func New(db *pgxpool.Pool, rdb *redis.Client, cfg config.Config, email *mailer.R
 	honorRoutes(mux, g, honor.NewHandler(honorSvc))
 	laporanRoutes(mux, g, l, laporan.NewHandler(laporanSvc))
 	dashboardRoutes(mux, g, dashboard.NewHandler(dashboardSvc))
+	aktivitasRoutes(mux, g, aktivitas.NewHandler(aktivitasSvc))
 
 	var handler http.Handler = mux
 	handler = l.global(handler)

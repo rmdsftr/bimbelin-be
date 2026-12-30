@@ -55,7 +55,7 @@ func TestPenerimaEmailHonor(t *testing.T) {
 		t.Run(c.test, func(t *testing.T) {
 			jumlah := decimal.NewFromInt(500000)
 			email := &fakeEmail{}
-			svc := NewService(&fakeHonorRepo{tutor: c.tutor, err: c.err}, email)
+			svc := NewService(&fakeHonorRepo{tutor: c.tutor, err: c.err}, email, &fakeAktivitas{})
 
 			_, err := svc.CatatPembayaran(context.Background(), owner, CatatPembayaranRequest{HonorID: uuid.NewString(), Jumlah: &jumlah})
 			if (err != nil) != (c.err != nil) {
@@ -110,24 +110,5 @@ func TestSuratDibayar(t *testing.T) {
 	}
 	if s.Tujuan != "/owner/tagihan/honor/"+id.String() {
 		t.Errorf("tujuan owner = %q", s.Tujuan)
-	}
-}
-
-func TestRupiah(t *testing.T) {
-	cases := []struct {
-		nilai string
-		want  string
-	}{
-		{nilai: "0.5", want: "Rp0,50"},
-		{nilai: "500", want: "Rp500"},
-		{nilai: "1000", want: "Rp1.000"},
-		{nilai: "75000.25", want: "Rp75.000,25"},
-		{nilai: "150000", want: "Rp150.000"},
-		{nilai: "12500000", want: "Rp12.500.000"},
-	}
-	for _, c := range cases {
-		if got := rupiah(decimal.RequireFromString(c.nilai)); got != c.want {
-			t.Errorf("rupiah(%s) = %q, seharusnya %q", c.nilai, got, c.want)
-		}
 	}
 }

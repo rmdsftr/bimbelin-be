@@ -81,6 +81,18 @@ type UbahLaporan struct {
 	PeriodeSelesai *time.Time
 }
 
+type RingkasanLaporan struct {
+	NamaSiswa      string
+	NamaMapel      string
+	PeriodeMulai   time.Time
+	PeriodeSelesai time.Time
+}
+
+type LaporanDifinalkan struct {
+	Detail    DetailLaporan
+	Ringkasan RingkasanLaporan
+}
+
 type UbahStatusLaporanRequest struct {
 	Status string `json:"status"`
 }

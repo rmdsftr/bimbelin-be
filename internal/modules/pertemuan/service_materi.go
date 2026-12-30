@@ -2,6 +2,7 @@ package pertemuan
 
 import (
 	"context"
+	"fmt"
 	"slices"
 
 	"github.com/google/uuid"
@@ -13,13 +14,14 @@ type materiRepository interface {
 	LockPertemuanUntukMateri(ctx context.Context, id uuid.UUID) (mapelID int64, status string, err error)
 	ListCalonMateri(ctx context.Context, pertemuanID uuid.UUID, mapelID int64, ids []int64) ([]CalonMateri, error)
 	CariMateriDipakaiPenilaian(ctx context.Context, pertemuanID uuid.UUID, kecuali []int64) (string, bool, error)
-	BuatMateri(ctx context.Context, mapelID int64, m MateriBaru) (int64, error)
+	BuatMateri(ctx context.Context, mapelID int64, m MateriBaru) (MateriDibuat, error)
 	GantiMateri(ctx context.Context, pertemuanID uuid.UUID, mapelID int64, ids []int64) error
 	ListMateri(ctx context.Context, pertemuanID uuid.UUID) ([]DataMateri, error)
 }
 
 func (s *Service) SimpanMateriPertemuan(ctx context.Context, a identity.Actor, id uuid.UUID, materiIDs []int64, baru *MateriBaru) ([]DataMateri, error) {
 	var materi []DataMateri
+	var dibuat MateriDibuat
 	err := s.repo.WithTx(ctx, "simpan materi pertemuan", func(tx repository) error {
 		mapelID, status, err := tx.LockPertemuanUntukMateri(ctx, id)
 		if err != nil {
@@ -37,11 +39,11 @@ func (s *Service) SimpanMateriPertemuan(ctx context.Context, a identity.Actor, i
 
 		terpasang := slices.Clone(materiIDs)
 		if baru != nil {
-			materiID, err := buatMateriBaru(ctx, tx, mapelID, *baru)
+			dibuat, err = buatMateriBaru(ctx, tx, mapelID, *baru)
 			if err != nil {
 				return err
 			}
-			terpasang = append(terpasang, materiID)
+			terpasang = append(terpasang, dibuat.ID)
 		}
 
 		if err := tx.GantiMateri(ctx, id, mapelID, terpasang); err != nil {
@@ -53,16 +55,20 @@ func (s *Service) SimpanMateriPertemuan(ctx context.Context, a identity.Actor, i
 	if err != nil {
 		return nil, err
 	}
+
+	if baru != nil {
+		s.aktivitas.Catat(ctx, a.UserID, fmt.Sprintf("Menambah materi %s di %s %s", dibuat.Topik, dibuat.NamaMapel, dibuat.NamaJenjang))
+	}
 	return materi, nil
 }
 
-func buatMateriBaru(ctx context.Context, tx repository, mapelID int64, m MateriBaru) (int64, error) {
+func buatMateriBaru(ctx context.Context, tx repository, mapelID int64, m MateriBaru) (MateriDibuat, error) {
 	mapel, err := tx.GetMapel(ctx, mapelID)
 	if err != nil {
-		return 0, err
+		return MateriDibuat{}, err
 	}
 	if !mapel.Aktif {
-		return 0, ErrMapelNonaktif
+		return MateriDibuat{}, ErrMapelNonaktif
 	}
 	return tx.BuatMateri(ctx, mapelID, m)
 }

@@ -102,6 +102,7 @@ type PertemuanTerkunci struct {
 	MapelID        int64
 	Status         string
 	TotalPertemuan decimal.Decimal
+	Catatan        *string
 }
 
 type PertemuanEmail struct {
@@ -228,11 +229,13 @@ type DataSiswa struct {
 }
 
 type SiswaUntukUbah struct {
-	ID           uuid.UUID
-	Nama         string
-	Tarif        decimal.Decimal
-	Hadir        bool
-	SudahDitagih bool
+	ID            uuid.UUID
+	Nama          string
+	Tarif         decimal.Decimal
+	Hadir         bool
+	BiayaTambahan decimal.Decimal
+	Catatan       *string
+	SudahDitagih  bool
 }
 
 type SiswaUntukHapus struct {
@@ -293,6 +296,13 @@ type MateriBaru struct {
 	JenjangID int64
 	Topik     string
 	Deskripsi *string
+}
+
+type MateriDibuat struct {
+	ID          int64
+	Topik       string
+	NamaMapel   string
+	NamaJenjang string
 }
 
 type DataMateri struct {

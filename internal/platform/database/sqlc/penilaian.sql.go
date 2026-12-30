@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/shopspring/decimal"
 )
 
 const countPertemuanPenilaianSiswa = `-- name: CountPertemuanPenilaianSiswa :one
@@ -703,7 +704,7 @@ func (q *Queries) ListSiswaPenilaianPertemuan(ctx context.Context, arg ListSiswa
 }
 
 const listSiswaUntukAbsensi = `-- name: ListSiswaUntukAbsensi :many
-SELECT ps.id, ps.siswa_id, s.nama_siswa, ps.is_hadir, ps.durasi_tambahan,
+SELECT ps.id, ps.siswa_id, s.nama_siswa, ps.is_hadir, ps.durasi_tambahan, ps.biaya_tambahan,
        EXISTS (SELECT 1 FROM tagihan_item ti WHERE ti.pertemuan_siswa_id = ps.id) AS sudah_ditagih,
        EXISTS (
            SELECT 1 FROM penilaian pn
@@ -721,13 +722,14 @@ FOR UPDATE OF ps
 `
 
 type ListSiswaUntukAbsensiRow struct {
-	ID             uuid.UUID `json:"id"`
-	SiswaID        uuid.UUID `json:"siswa_id"`
-	NamaSiswa      string    `json:"nama_siswa"`
-	IsHadir        bool      `json:"is_hadir"`
-	DurasiTambahan int16     `json:"durasi_tambahan"`
-	SudahDitagih   bool      `json:"sudah_ditagih"`
-	SudahDinilai   bool      `json:"sudah_dinilai"`
+	ID             uuid.UUID       `json:"id"`
+	SiswaID        uuid.UUID       `json:"siswa_id"`
+	NamaSiswa      string          `json:"nama_siswa"`
+	IsHadir        bool            `json:"is_hadir"`
+	DurasiTambahan int16           `json:"durasi_tambahan"`
+	BiayaTambahan  decimal.Decimal `json:"biaya_tambahan"`
+	SudahDitagih   bool            `json:"sudah_ditagih"`
+	SudahDinilai   bool            `json:"sudah_dinilai"`
 }
 
 func (q *Queries) ListSiswaUntukAbsensi(ctx context.Context, pertemuanID uuid.UUID) ([]ListSiswaUntukAbsensiRow, error) {
@@ -745,6 +747,7 @@ func (q *Queries) ListSiswaUntukAbsensi(ctx context.Context, pertemuanID uuid.UU
 			&i.NamaSiswa,
 			&i.IsHadir,
 			&i.DurasiTambahan,
+			&i.BiayaTambahan,
 			&i.SudahDitagih,
 			&i.SudahDinilai,
 		); err != nil {
@@ -770,19 +773,31 @@ func (q *Queries) LockPenilaian(ctx context.Context, id uuid.UUID) (StatusDokume
 }
 
 const lockPertemuanUntukIsiPenilaian = `-- name: LockPertemuanUntukIsiPenilaian :one
-SELECT status, tanggal, jam_mulai FROM pertemuan WHERE id = $1 FOR NO KEY UPDATE
+SELECT p.status, p.tanggal, p.jam_mulai, p.absensi_at, m.nama_mapel
+FROM pertemuan p
+JOIN mapel m ON m.id = p.mapel_id
+WHERE p.id = $1
+FOR NO KEY UPDATE OF p
 `
 
 type LockPertemuanUntukIsiPenilaianRow struct {
-	Status   StatusPertemuanEnum `json:"status"`
-	Tanggal  pgtype.Date         `json:"tanggal"`
-	JamMulai pgtype.Time         `json:"jam_mulai"`
+	Status    StatusPertemuanEnum `json:"status"`
+	Tanggal   pgtype.Date         `json:"tanggal"`
+	JamMulai  pgtype.Time         `json:"jam_mulai"`
+	AbsensiAt pgtype.Timestamptz  `json:"absensi_at"`
+	NamaMapel string              `json:"nama_mapel"`
 }
 
 func (q *Queries) LockPertemuanUntukIsiPenilaian(ctx context.Context, id uuid.UUID) (LockPertemuanUntukIsiPenilaianRow, error) {
 	row := q.db.QueryRow(ctx, lockPertemuanUntukIsiPenilaian, id)
 	var i LockPertemuanUntukIsiPenilaianRow
-	err := row.Scan(&i.Status, &i.Tanggal, &i.JamMulai)
+	err := row.Scan(
+		&i.Status,
+		&i.Tanggal,
+		&i.JamMulai,
+		&i.AbsensiAt,
+		&i.NamaMapel,
+	)
 	return i, err
 }
 

@@ -23,7 +23,8 @@ type siswaRepository interface {
 }
 
 func (s *Service) TambahSiswaPertemuan(ctx context.Context, a identity.Actor, id uuid.UUID, siswaIDs []uuid.UUID) (DataDetail, error) {
-	return s.ubahPertemuan(ctx, "tambah siswa pertemuan", id, func(tx repository, p PertemuanTerkunci) error {
+	var ditambah []SiswaBaru
+	detail, err := s.ubahPertemuan(ctx, "tambah siswa pertemuan", id, func(tx repository, p PertemuanTerkunci) error {
 		if err := cekSatuSatunyaTutor(ctx, tx, a, id); err != nil {
 			return err
 		}
@@ -60,12 +61,20 @@ func (s *Service) TambahSiswaPertemuan(ctx context.Context, a identity.Actor, id
 		if err := tx.TambahSiswa(ctx, id, siswa); err != nil {
 			return err
 		}
+		ditambah = siswa
 		return tx.HitungRingkasan(ctx, id)
 	})
+	if err != nil {
+		return DataDetail{}, err
+	}
+
+	s.aktivitas.Catat(ctx, a.UserID, "Menambah siswa "+sebutSiswaBaru(ditambah)+" ke "+sebutPertemuan(detail.Pertemuan.NamaMapel, detail.Pertemuan.JadwalPertemuan))
+	return detail, nil
 }
 
-func (s *Service) UbahSiswaPertemuan(ctx context.Context, u UbahSiswa) (DataDetail, error) {
-	return s.ubahPertemuan(ctx, "ubah siswa pertemuan", u.PertemuanID, func(tx repository, p PertemuanTerkunci) error {
+func (s *Service) UbahSiswaPertemuan(ctx context.Context, a identity.Actor, u UbahSiswa) (DataDetail, error) {
+	var perubahan string
+	detail, err := s.ubahPertemuan(ctx, "ubah siswa pertemuan", u.PertemuanID, func(tx repository, p PertemuanTerkunci) error {
 		if p.Status == statusBatal {
 			return ErrPertemuanBatal
 		}
@@ -85,12 +94,22 @@ func (s *Service) UbahSiswaPertemuan(ctx context.Context, u UbahSiswa) (DataDeta
 		if err := tx.UbahSiswa(ctx, siswa, sesuai); err != nil {
 			return err
 		}
+		perubahan = aktivitasUbahSiswa(siswa, sesuai)
 		return tx.HitungRingkasan(ctx, u.PertemuanID)
 	})
+	if err != nil {
+		return DataDetail{}, err
+	}
+
+	if perubahan != "" {
+		s.aktivitas.Catat(ctx, a.UserID, perubahan+" di "+sebutPertemuan(detail.Pertemuan.NamaMapel, detail.Pertemuan.JadwalPertemuan))
+	}
+	return detail, nil
 }
 
 func (s *Service) HapusSiswaPertemuan(ctx context.Context, a identity.Actor, id, siswaID uuid.UUID) (DataDetail, error) {
-	return s.ubahPertemuan(ctx, "hapus siswa pertemuan", id, func(tx repository, p PertemuanTerkunci) error {
+	var dihapus string
+	detail, err := s.ubahPertemuan(ctx, "hapus siswa pertemuan", id, func(tx repository, p PertemuanTerkunci) error {
 		if err := cekSatuSatunyaTutor(ctx, tx, a, id); err != nil {
 			return err
 		}
@@ -115,8 +134,15 @@ func (s *Service) HapusSiswaPertemuan(ctx context.Context, a identity.Actor, id,
 		if err := tx.HapusSiswa(ctx, siswa); err != nil {
 			return err
 		}
+		dihapus = siswa.Nama
 		return tx.HitungRingkasan(ctx, id)
 	})
+	if err != nil {
+		return DataDetail{}, err
+	}
+
+	s.aktivitas.Catat(ctx, a.UserID, "Menghapus siswa "+dihapus+" dari "+sebutPertemuan(detail.Pertemuan.NamaMapel, detail.Pertemuan.JadwalPertemuan))
+	return detail, nil
 }
 
 func pilihSiswa(ids []uuid.UUID, calon []CalonSiswa, terdaftar []uuid.UUID) ([]SiswaBaru, error) {

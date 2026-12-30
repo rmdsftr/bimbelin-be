@@ -112,11 +112,13 @@ func (r *Repository) GetSiswaUntukUbah(ctx context.Context, pertemuanID, siswaID
 		return SiswaUntukUbah{}, fmt.Errorf("ambil siswa pertemuan: %w", err)
 	}
 	return SiswaUntukUbah{
-		ID:           row.ID,
-		Nama:         row.NamaSiswa,
-		Tarif:        row.Tarif,
-		Hadir:        row.IsHadir,
-		SudahDitagih: row.SudahDitagih,
+		ID:            row.ID,
+		Nama:          row.NamaSiswa,
+		Tarif:         row.Tarif,
+		Hadir:         row.IsHadir,
+		BiayaTambahan: row.BiayaTambahan,
+		Catatan:       row.Catatan,
+		SudahDitagih:  row.SudahDitagih,
 	}, nil
 }
 

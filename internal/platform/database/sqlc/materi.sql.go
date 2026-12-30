@@ -131,6 +131,34 @@ func (q *Queries) GetMapelMateri(ctx context.Context, id int64) (GetMapelMateriR
 	return i, err
 }
 
+const getMateri = `-- name: GetMateri :one
+SELECT mt.topik, mt.deskripsi, mp.nama_mapel, j.nama_jenjang
+FROM materi mt
+JOIN mapel mp ON mp.id = mt.mapel_id
+JOIN jenjang j ON j.id = mt.jenjang_id
+WHERE mt.id = $1
+FOR UPDATE OF mt
+`
+
+type GetMateriRow struct {
+	Topik       string  `json:"topik"`
+	Deskripsi   *string `json:"deskripsi"`
+	NamaMapel   string  `json:"nama_mapel"`
+	NamaJenjang string  `json:"nama_jenjang"`
+}
+
+func (q *Queries) GetMateri(ctx context.Context, id int64) (GetMateriRow, error) {
+	row := q.db.QueryRow(ctx, getMateri, id)
+	var i GetMateriRow
+	err := row.Scan(
+		&i.Topik,
+		&i.Deskripsi,
+		&i.NamaMapel,
+		&i.NamaJenjang,
+	)
+	return i, err
+}
+
 const getMateriUntukHapus = `-- name: GetMateriUntukHapus :one
 SELECT mt.mapel_id, mt.jenjang_id
 FROM materi mt
@@ -236,6 +264,7 @@ func (q *Queries) ListMateri(ctx context.Context, arg ListMateriParams) ([]ListM
 const listMateriIDByMapelJenjang = `-- name: ListMateriIDByMapelJenjang :many
 SELECT id FROM materi
 WHERE mapel_id = $1::bigint AND jenjang_id = $2::bigint
+ORDER BY urutan, id
 FOR UPDATE
 `
 
@@ -262,15 +291,6 @@ func (q *Queries) ListMateriIDByMapelJenjang(ctx context.Context, arg ListMateri
 		return nil, err
 	}
 	return items, nil
-}
-
-const lockMateri = `-- name: LockMateri :exec
-SELECT id FROM materi WHERE id = $1 FOR UPDATE
-`
-
-func (q *Queries) LockMateri(ctx context.Context, id int64) error {
-	_, err := q.db.Exec(ctx, lockMateri, id)
-	return err
 }
 
 const mengampuMapel = `-- name: MengampuMapel :one

@@ -13,9 +13,9 @@ import (
 )
 
 type service interface {
-	TambahTutorMapel(ctx context.Context, body TambahTutorMapelRequest) (HasilTambahTutor, error)
+	TambahTutorMapel(ctx context.Context, aktorID uuid.UUID, body TambahTutorMapelRequest) (HasilTambahTutor, error)
 	GetListTutorMapel(ctx context.Context, p ListTutorMapelParams) ([]MapelTutor, int64, error)
-	HapusTutorMapel(ctx context.Context, mapelID int64, userID uuid.UUID) error
+	HapusTutorMapel(ctx context.Context, aktorID uuid.UUID, mapelID int64, userID uuid.UUID) error
 	GetListPertemuanTutor(ctx context.Context, a identity.Actor, tutorID uuid.UUID, p ListPertemuanTutorParams) ([]PertemuanTutor, int64, error)
 	GetListMapelTutor(ctx context.Context, a identity.Actor, tutorID uuid.UUID, paging pagination.Params) ([]MapelPerTutor, int64, error)
 	GetListSiswaTutor(ctx context.Context, a identity.Actor, f SiswaTutorFilter) ([]SiswaPerTutor, int64, error)
@@ -33,13 +33,19 @@ func NewHandler(svc service) *Handler {
 }
 
 func (h *Handler) TambahTutorMapel(w http.ResponseWriter, r *http.Request) {
+	actor, err := auth.CurrentUser(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
 	var body TambahTutorMapelRequest
 	if err := httpx.BindBody(w, r, &body); err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
 
-	hasil, err := h.svc.TambahTutorMapel(r.Context(), body)
+	hasil, err := h.svc.TambahTutorMapel(r.Context(), actor.UserID, body)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -111,7 +117,13 @@ func (h *Handler) HapusTutorMapel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.svc.HapusTutorMapel(r.Context(), mapelID, tutorID); err != nil {
+	actor, err := auth.CurrentUser(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	if err := h.svc.HapusTutorMapel(r.Context(), actor.UserID, mapelID, tutorID); err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}

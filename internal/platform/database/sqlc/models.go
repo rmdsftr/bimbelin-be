@@ -209,6 +209,13 @@ type LaporanSiswa struct {
 	CreatedBy      *uuid.UUID         `json:"created_by"`
 }
 
+type LogAktivita struct {
+	ID        uuid.UUID          `json:"id"`
+	UserID    *uuid.UUID         `json:"user_id"`
+	Aktivitas string             `json:"aktivitas"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
 type Mapel struct {
 	ID        int64  `json:"id"`
 	NamaMapel string `json:"nama_mapel"`

@@ -45,20 +45,26 @@ type pengirimEmail interface {
 	Kirim(s mailer.Surat)
 }
 
+type pencatatAktivitas interface {
+	Catat(ctx context.Context, userID uuid.UUID, aktivitas string)
+}
+
 var (
 	polaNoHp       = regexp.MustCompile(`^\+?[0-9]+$`)
 	polaNoRekening = regexp.MustCompile(`^[0-9]+$`)
 )
 
 type Service struct {
-	repo  repository
-	email pengirimEmail
+	repo      repository
+	email     pengirimEmail
+	aktivitas pencatatAktivitas
 }
 
-func NewService(r repository, email pengirimEmail) *Service {
+func NewService(r repository, email pengirimEmail, aktivitas pencatatAktivitas) *Service {
 	return &Service{
-		repo:  r,
-		email: email,
+		repo:      r,
+		email:     email,
+		aktivitas: aktivitas,
 	}
 }
 
@@ -102,6 +108,11 @@ func (s *Service) UbahStatusUser(ctx context.Context, aktorID, id uuid.UUID, bod
 		return DetailUser{}, httpx.BadRequest("Kamu tidak bisa menonaktifkan akunmu sendiri", nil)
 	}
 
+	lama, err := s.GetDetailUser(ctx, id)
+	if err != nil {
+		return DetailUser{}, err
+	}
+
 	d, err := s.repo.UbahStatusUser(ctx, id, aktif)
 	if err != nil {
 		var terjadwal *AkunMasihTerjadwal
@@ -112,6 +123,14 @@ func (s *Service) UbahStatusUser(ctx context.Context, aktorID, id uuid.UUID, bod
 			return DetailUser{}, httpx.NotFound("Akun tidak ditemukan", err)
 		}
 		return DetailUser{}, err
+	}
+
+	if lama.IsActive != d.IsActive {
+		kegiatan := "Menonaktifkan"
+		if d.IsActive {
+			kegiatan = "Mengaktifkan"
+		}
+		s.aktivitas.Catat(ctx, aktorID, fmt.Sprintf("%s akun %s", kegiatan, d.Nama))
 	}
 	return d, nil
 }
@@ -125,12 +144,21 @@ func (s *Service) UbahRoleUser(ctx context.Context, aktorID, id uuid.UUID, body 
 		return DetailUser{}, httpx.BadRequest("Kamu tidak bisa mengubah role akunmu sendiri", nil)
 	}
 
+	lama, err := s.GetDetailUser(ctx, id)
+	if err != nil {
+		return DetailUser{}, err
+	}
+
 	d, err := s.repo.UbahRoleUser(ctx, id, role)
 	if errors.Is(err, ErrUserNotFound) {
 		return DetailUser{}, httpx.NotFound("Akun tidak ditemukan", err)
 	}
 	if err != nil {
 		return DetailUser{}, err
+	}
+
+	if lama.Role != d.Role {
+		s.aktivitas.Catat(ctx, aktorID, fmt.Sprintf("Mengubah role %s dari %s jadi %s", d.Nama, lama.Role, d.Role))
 	}
 	return d, nil
 }
@@ -157,10 +185,33 @@ func (s *Service) UbahDataUser(ctx context.Context, id uuid.UUID, body UbahDataU
 		return DetailUser{}, err
 	}
 
+	if berubah := dataBerubah(lama, d); len(berubah) > 0 {
+		s.aktivitas.Catat(ctx, id, "Mengubah data profil: "+strings.Join(berubah, ", "))
+	}
 	if rekeningBerubah(lama, d) {
 		s.email.Kirim(emailRekeningDiubah(lama, d))
 	}
 	return d, nil
+}
+
+func dataBerubah(lama, baru DetailUser) []string {
+	var berubah []string
+	if lama.Nama != baru.Nama {
+		berubah = append(berubah, "Nama")
+	}
+	if lama.Nickname != baru.Nickname {
+		berubah = append(berubah, "Nama Panggilan")
+	}
+	if isi(lama.NoHp) != isi(baru.NoHp) {
+		berubah = append(berubah, "No. HP")
+	}
+	if isi(lama.NamaBank) != isi(baru.NamaBank) {
+		berubah = append(berubah, "Bank / E-Wallet")
+	}
+	if isi(lama.NoRekening) != isi(baru.NoRekening) {
+		berubah = append(berubah, "No. Rekening")
+	}
+	return berubah
 }
 
 func rekeningBerubah(lama, baru DetailUser) bool {
@@ -316,14 +367,23 @@ func (s *Service) DeleteUser(ctx context.Context, aktorID, id uuid.UUID) error {
 		return httpx.BadRequest("Kamu tidak bisa menghapus akunmu sendiri", nil)
 	}
 
-	err := s.repo.DeleteUser(ctx, id)
+	akun, err := s.GetDetailUser(ctx, id)
+	if err != nil {
+		return err
+	}
+
+	err = s.repo.DeleteUser(ctx, id)
 	switch {
 	case errors.Is(err, ErrUserNotFound):
 		return httpx.NotFound("Akun tidak ditemukan", err)
 	case errors.Is(err, ErrAkunDipakai):
 		return httpx.Conflict("Akun sudah punya riwayat pertemuan, tagihan, honor, atau laporan, nonaktifkan saja", err)
+	case err != nil:
+		return err
 	}
-	return err
+
+	s.aktivitas.Catat(ctx, aktorID, "Menghapus akun "+akun.Nama)
+	return nil
 }
 
 func statusAkun(status string) (bool, error) {
@@ -385,7 +445,7 @@ func buildFilter(p ListParams) (UserFilter, error) {
 	return f, nil
 }
 
-func (s *Service) CreateUser(ctx context.Context, body CreateUserRequest) (User, error) {
+func (s *Service) CreateUser(ctx context.Context, aktorID uuid.UUID, body CreateUserRequest) (User, error) {
 	u, err := validasiAkunBaru(body)
 	if err != nil {
 		return User{}, err
@@ -399,6 +459,7 @@ func (s *Service) CreateUser(ctx context.Context, body CreateUserRequest) (User,
 		return User{}, err
 	}
 
+	s.aktivitas.Catat(ctx, aktorID, fmt.Sprintf("Mendaftarkan akun %s sebagai %s", created.Nama, created.Role))
 	s.email.Kirim(emailAkunBaru(u))
 	return created, nil
 }

@@ -14,6 +14,7 @@ import (
 
 	"bimbelin/internal/helpers/nickname"
 	"bimbelin/internal/helpers/optional"
+	"bimbelin/internal/helpers/rupiah"
 	"bimbelin/internal/platform/httpx"
 )
 
@@ -28,17 +29,24 @@ type repository interface {
 	GetRingkasan(ctx context.Context) (RingkasanSiswa, error)
 	CreateTarif(ctx context.Context, t NewTarif) (TarifSiswa, error)
 	ListTarif(ctx context.Context, siswaID uuid.UUID) ([]TarifSiswaItem, error)
+	GetTarif(ctx context.Context, id uuid.UUID) (DetailTarif, error)
 	UpdateTarif(ctx context.Context, t UpdateTarif) (TarifSiswa, error)
 	DeleteTarif(ctx context.Context, id uuid.UUID) error
 }
 
-type Service struct {
-	repo repository
+type pencatatAktivitas interface {
+	Catat(ctx context.Context, userID uuid.UUID, aktivitas string)
 }
 
-func NewService(repo repository) *Service {
+type Service struct {
+	repo      repository
+	aktivitas pencatatAktivitas
+}
+
+func NewService(repo repository, aktivitas pencatatAktivitas) *Service {
 	return &Service{
-		repo: repo,
+		repo:      repo,
+		aktivitas: aktivitas,
 	}
 }
 
@@ -48,7 +56,7 @@ var (
 	maxTarif = decimal.New(1, 16)
 )
 
-func (s *Service) CreateSiswa(ctx context.Context, body CreateSiswaRequest) (Siswa, error) {
+func (s *Service) CreateSiswa(ctx context.Context, aktorID uuid.UUID, body CreateSiswaRequest) (Siswa, error) {
 	n, err := validasiSiswaBaru(body)
 	if err != nil {
 		return Siswa{}, err
@@ -68,6 +76,8 @@ func (s *Service) CreateSiswa(ctx context.Context, body CreateSiswaRequest) (Sis
 		}
 		return Siswa{}, err
 	}
+
+	s.aktivitas.Catat(ctx, aktorID, "Menambah siswa "+created.NamaSiswa)
 	return created, nil
 }
 
@@ -94,8 +104,13 @@ func (s *Service) GetSiswa(ctx context.Context, id uuid.UUID) (Siswa, error) {
 	return siswa, nil
 }
 
-func (s *Service) UpdateSiswa(ctx context.Context, id uuid.UUID, body UpdateSiswaRequest) (Siswa, error) {
+func (s *Service) UpdateSiswa(ctx context.Context, aktorID, id uuid.UUID, body UpdateSiswaRequest) (Siswa, error) {
 	u, err := validasiUbahSiswa(id, body)
+	if err != nil {
+		return Siswa{}, err
+	}
+
+	lama, err := s.GetSiswa(ctx, id)
 	if err != nil {
 		return Siswa{}, err
 	}
@@ -116,11 +131,54 @@ func (s *Service) UpdateSiswa(ctx context.Context, id uuid.UUID, body UpdateSisw
 		}
 		return Siswa{}, err
 	}
+
+	if berubah := dataBerubah(lama, updated); len(berubah) > 0 {
+		s.aktivitas.Catat(ctx, aktorID, fmt.Sprintf("Mengubah data siswa %s: %s", updated.NamaSiswa, strings.Join(berubah, ", ")))
+	}
 	return updated, nil
 }
 
-func (s *Service) UbahStatusSiswa(ctx context.Context, id uuid.UUID, body UbahStatusSiswaRequest) (Siswa, error) {
+func dataBerubah(lama, baru Siswa) []string {
+	data := []struct {
+		label   string
+		berubah bool
+	}{
+		{"Nama", lama.NamaSiswa != baru.NamaSiswa},
+		{"Nama Panggilan", lama.Nickname != baru.Nickname},
+		{"NISN", isi(lama.NISN) != isi(baru.NISN)},
+		{"Jenjang", lama.JenjangID != baru.JenjangID},
+		{"Kelas", lama.Kelas != baru.Kelas},
+		{"Sekolah", lama.Sekolah != baru.Sekolah},
+		{"Nama Wali", isi(lama.NamaWali) != isi(baru.NamaWali)},
+		{"No. HP Wali", isi(lama.NoHpWali) != isi(baru.NoHpWali)},
+		{"Email Wali", isi(lama.EmailWali) != isi(baru.EmailWali)},
+		{"Alamat", isi(lama.Alamat) != isi(baru.Alamat)},
+		{"Catatan", isi(lama.Catatan) != isi(baru.Catatan)},
+	}
+
+	var berubah []string
+	for _, d := range data {
+		if d.berubah {
+			berubah = append(berubah, d.label)
+		}
+	}
+	return berubah
+}
+
+func isi(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
+func (s *Service) UbahStatusSiswa(ctx context.Context, aktorID, id uuid.UUID, body UbahStatusSiswaRequest) (Siswa, error) {
 	aktif, err := statusSiswa(body.Status)
+	if err != nil {
+		return Siswa{}, err
+	}
+
+	lama, err := s.GetSiswa(ctx, id)
 	if err != nil {
 		return Siswa{}, err
 	}
@@ -136,18 +194,35 @@ func (s *Service) UbahStatusSiswa(ctx context.Context, id uuid.UUID, body UbahSt
 		}
 		return Siswa{}, err
 	}
+
+	if lama.IsActive != siswa.IsActive {
+		kegiatan := "Menonaktifkan"
+		if siswa.IsActive {
+			kegiatan = "Mengaktifkan"
+		}
+		s.aktivitas.Catat(ctx, aktorID, fmt.Sprintf("%s siswa %s", kegiatan, siswa.NamaSiswa))
+	}
 	return siswa, nil
 }
 
-func (s *Service) DeleteSiswa(ctx context.Context, id uuid.UUID) error {
-	err := s.repo.DeleteSiswa(ctx, id)
+func (s *Service) DeleteSiswa(ctx context.Context, aktorID, id uuid.UUID) error {
+	siswa, err := s.GetSiswa(ctx, id)
+	if err != nil {
+		return err
+	}
+
+	err = s.repo.DeleteSiswa(ctx, id)
 	switch {
 	case errors.Is(err, ErrSiswaTidakDitemukan):
 		return httpx.NotFound("Siswa tidak ditemukan", err)
 	case errors.Is(err, ErrSiswaDipakai):
 		return httpx.Conflict("Siswa sudah punya riwayat pertemuan atau tagihan, nonaktifkan saja", err)
+	case err != nil:
+		return err
 	}
-	return err
+
+	s.aktivitas.Catat(ctx, aktorID, "Menghapus siswa "+siswa.NamaSiswa)
+	return nil
 }
 
 func statusSiswa(status string) (bool, error) {
@@ -170,8 +245,16 @@ func (s *Service) GetRingkasan(ctx context.Context) (RingkasanSiswa, error) {
 	return s.repo.GetRingkasan(ctx)
 }
 
-func (s *Service) CreateTarif(ctx context.Context, body CreateTarifRequest) (TarifSiswa, error) {
+func (s *Service) CreateTarif(ctx context.Context, aktorID uuid.UUID, body CreateTarifRequest) (TarifSiswa, error) {
 	t, err := validasiTarifBaru(body)
+	if err != nil {
+		return TarifSiswa{}, err
+	}
+
+	siswa, err := s.repo.GetSiswa(ctx, t.SiswaID)
+	if errors.Is(err, ErrSiswaTidakDitemukan) {
+		return TarifSiswa{}, httpx.BadRequest("Siswa tidak ditemukan", err)
+	}
 	if err != nil {
 		return TarifSiswa{}, err
 	}
@@ -196,6 +279,8 @@ func (s *Service) CreateTarif(ctx context.Context, body CreateTarifRequest) (Tar
 		}
 		return TarifSiswa{}, err
 	}
+
+	s.aktivitas.Catat(ctx, aktorID, fmt.Sprintf("Menambah tarif %s %s untuk %s: %s", created.NamaMapel, created.NamaJenjang, siswa.NamaSiswa, rupiah.Format(created.Tarif)))
 	return created, nil
 }
 
@@ -210,8 +295,13 @@ func (s *Service) ListTarif(ctx context.Context, siswaID uuid.UUID) ([]TarifSisw
 	return list, nil
 }
 
-func (s *Service) UpdateTarif(ctx context.Context, id uuid.UUID, body UpdateTarifRequest) (TarifSiswa, error) {
+func (s *Service) UpdateTarif(ctx context.Context, aktorID, id uuid.UUID, body UpdateTarifRequest) (TarifSiswa, error) {
 	t, err := validasiUpdateTarif(id, body)
+	if err != nil {
+		return TarifSiswa{}, err
+	}
+
+	lama, err := s.getTarif(ctx, id)
 	if err != nil {
 		return TarifSiswa{}, err
 	}
@@ -223,15 +313,43 @@ func (s *Service) UpdateTarif(ctx context.Context, id uuid.UUID, body UpdateTari
 	if err != nil {
 		return TarifSiswa{}, err
 	}
+
+	tarif := fmt.Sprintf("%s %s %s", lama.NamaMapel, lama.NamaJenjang, lama.NamaSiswa)
+	if !lama.Tarif.Equal(updated.Tarif) {
+		s.aktivitas.Catat(ctx, aktorID, fmt.Sprintf("Mengubah tarif %s dari %s jadi %s", tarif, rupiah.Format(lama.Tarif), rupiah.Format(updated.Tarif)))
+	} else if isi(lama.Catatan) != isi(updated.Catatan) {
+		s.aktivitas.Catat(ctx, aktorID, "Mengubah catatan tarif "+tarif)
+	}
 	return updated, nil
 }
 
-func (s *Service) DeleteTarif(ctx context.Context, id uuid.UUID) error {
-	err := s.repo.DeleteTarif(ctx, id)
+func (s *Service) getTarif(ctx context.Context, id uuid.UUID) (DetailTarif, error) {
+	tarif, err := s.repo.GetTarif(ctx, id)
+	if errors.Is(err, ErrTarifTidakDitemukan) {
+		return DetailTarif{}, httpx.NotFound("Tarif siswa tidak ditemukan", err)
+	}
+	if err != nil {
+		return DetailTarif{}, err
+	}
+	return tarif, nil
+}
+
+func (s *Service) DeleteTarif(ctx context.Context, aktorID, id uuid.UUID) error {
+	tarif, err := s.getTarif(ctx, id)
+	if err != nil {
+		return err
+	}
+
+	err = s.repo.DeleteTarif(ctx, id)
 	if errors.Is(err, ErrTarifTidakDitemukan) {
 		return httpx.NotFound("Tarif siswa tidak ditemukan", err)
 	}
-	return err
+	if err != nil {
+		return err
+	}
+
+	s.aktivitas.Catat(ctx, aktorID, fmt.Sprintf("Menghapus tarif %s %s %s: %s", tarif.NamaMapel, tarif.NamaJenjang, tarif.NamaSiswa, rupiah.Format(tarif.Tarif)))
+	return nil
 }
 
 func validasiUpdateTarif(id uuid.UUID, body UpdateTarifRequest) (UpdateTarif, error) {

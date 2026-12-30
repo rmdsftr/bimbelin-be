@@ -158,12 +158,14 @@ func (q *Queries) CountSiswaByTutor(ctx context.Context, arg CountSiswaByTutorPa
 }
 
 const getTutorMapelUntukHapus = `-- name: GetTutorMapelUntukHapus :one
-SELECT EXISTS (
+SELECT u.nama, m.nama_mapel, EXISTS (
     SELECT 1 FROM pertemuan_tutor pt
     JOIN pertemuan p ON p.id = pt.pertemuan_id
     WHERE pt.tutor_id = tm.user_id AND p.mapel_id = tm.mapel_id
 ) AS sudah_ada_pertemuan
 FROM mapel_tutor tm
+JOIN users u ON u.id = tm.user_id
+JOIN mapel m ON m.id = tm.mapel_id
 WHERE tm.mapel_id = $1::bigint AND tm.user_id = $2::uuid
 `
 
@@ -172,11 +174,17 @@ type GetTutorMapelUntukHapusParams struct {
 	UserID  uuid.UUID `json:"user_id"`
 }
 
-func (q *Queries) GetTutorMapelUntukHapus(ctx context.Context, arg GetTutorMapelUntukHapusParams) (bool, error) {
+type GetTutorMapelUntukHapusRow struct {
+	Nama              string `json:"nama"`
+	NamaMapel         string `json:"nama_mapel"`
+	SudahAdaPertemuan bool   `json:"sudah_ada_pertemuan"`
+}
+
+func (q *Queries) GetTutorMapelUntukHapus(ctx context.Context, arg GetTutorMapelUntukHapusParams) (GetTutorMapelUntukHapusRow, error) {
 	row := q.db.QueryRow(ctx, getTutorMapelUntukHapus, arg.MapelID, arg.UserID)
-	var sudah_ada_pertemuan bool
-	err := row.Scan(&sudah_ada_pertemuan)
-	return sudah_ada_pertemuan, err
+	var i GetTutorMapelUntukHapusRow
+	err := row.Scan(&i.Nama, &i.NamaMapel, &i.SudahAdaPertemuan)
+	return i, err
 }
 
 const hapusTutorMapel = `-- name: HapusTutorMapel :execrows
@@ -617,10 +625,18 @@ func (q *Queries) ListTutorByMapel(ctx context.Context, mapelIds []int64) ([]Lis
 	return items, nil
 }
 
-const tambahTutorMapel = `-- name: TambahTutorMapel :execrows
-INSERT INTO mapel_tutor (user_id, mapel_id)
-SELECT unnest($1::uuid[]), $2::bigint
-ON CONFLICT DO NOTHING
+const tambahTutorMapel = `-- name: TambahTutorMapel :many
+WITH baru AS (
+    INSERT INTO mapel_tutor (user_id, mapel_id)
+    SELECT unnest($1::uuid[]), $2::bigint
+    ON CONFLICT DO NOTHING
+    RETURNING user_id, mapel_id
+)
+SELECT u.nama, m.nama_mapel
+FROM baru
+JOIN users u ON u.id = baru.user_id
+JOIN mapel m ON m.id = baru.mapel_id
+ORDER BY LOWER(u.nama), u.id
 `
 
 type TambahTutorMapelParams struct {
@@ -628,12 +644,29 @@ type TambahTutorMapelParams struct {
 	MapelID int64       `json:"mapel_id"`
 }
 
-func (q *Queries) TambahTutorMapel(ctx context.Context, arg TambahTutorMapelParams) (int64, error) {
-	result, err := q.db.Exec(ctx, tambahTutorMapel, arg.UserIds, arg.MapelID)
+type TambahTutorMapelRow struct {
+	Nama      string `json:"nama"`
+	NamaMapel string `json:"nama_mapel"`
+}
+
+func (q *Queries) TambahTutorMapel(ctx context.Context, arg TambahTutorMapelParams) ([]TambahTutorMapelRow, error) {
+	rows, err := q.db.Query(ctx, tambahTutorMapel, arg.UserIds, arg.MapelID)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return result.RowsAffected(), nil
+	defer rows.Close()
+	items := []TambahTutorMapelRow{}
+	for rows.Next() {
+		var i TambahTutorMapelRow
+		if err := rows.Scan(&i.Nama, &i.NamaMapel); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const tutorAda = `-- name: TutorAda :one

@@ -437,6 +437,23 @@ func (r *Repository) ListTarif(ctx context.Context, siswaID uuid.UUID) ([]TarifS
 	return list, nil
 }
 
+func (r *Repository) GetTarif(ctx context.Context, id uuid.UUID) (DetailTarif, error) {
+	row, err := r.q.GetTarifSiswa(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return DetailTarif{}, ErrTarifTidakDitemukan
+	}
+	if err != nil {
+		return DetailTarif{}, fmt.Errorf("ambil tarif siswa: %w", err)
+	}
+	return DetailTarif{
+		NamaSiswa:   row.NamaSiswa,
+		NamaJenjang: row.NamaJenjang,
+		NamaMapel:   row.NamaMapel,
+		Tarif:       row.Tarif,
+		Catatan:     row.Catatan,
+	}, nil
+}
+
 func (r *Repository) UpdateTarif(ctx context.Context, t UpdateTarif) (TarifSiswa, error) {
 	row, err := r.q.UpdateTarifSiswa(ctx, sqlc.UpdateTarifSiswaParams{
 		SetTarif:   t.SetTarif,

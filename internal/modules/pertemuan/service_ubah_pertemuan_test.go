@@ -116,7 +116,7 @@ func (r *fakeUbahRepo) HapusPertemuan(ctx context.Context, id uuid.UUID) error {
 func (r *fakeUbahRepo) LockCalonSiswa(ctx context.Context, mapelID int64, ids []uuid.UUID) ([]CalonSiswa, error) {
 	calon := make([]CalonSiswa, 0, len(ids))
 	for _, id := range ids {
-		tarif := rupiah(50_000)
+		tarif := uang(50_000)
 		calon = append(calon, CalonSiswa{ID: id, Nama: "Citra", Aktif: true, Tarif: &tarif})
 	}
 	return calon, nil
@@ -141,7 +141,7 @@ func (r *fakeUbahRepo) HitungRingkasan(ctx context.Context, id uuid.UUID) error 
 }
 
 func (r *fakeUbahRepo) GetDetailPertemuan(ctx context.Context, id uuid.UUID) (DataDetail, error) {
-	return DataDetail{Pertemuan: DataPertemuan{ID: id}}, nil
+	return DataDetail{Pertemuan: DataPertemuan{ID: id, NamaMapel: r.email.NamaMapel, JadwalPertemuan: r.jadwal}}, nil
 }
 
 func (r *fakeUbahRepo) GetPertemuanEmail(ctx context.Context, id uuid.UUID) (PertemuanEmail, error) {
@@ -316,7 +316,7 @@ func TestUbahPertemuan(t *testing.T) {
 			}
 			c.ubah.PertemuanID = repo.id
 
-			_, err := NewService(repo, nil, &fakeEmail{}).UbahPertemuan(context.Background(), identity.Actor{UserID: tutor}, c.ubah)
+			_, err := NewService(repo, nil, &fakeEmail{}, &fakeAktivitas{}).UbahPertemuan(context.Background(), identity.Actor{UserID: tutor}, c.ubah)
 
 			if !sameError(err, c.wantErr) {
 				t.Fatalf("error = %v, seharusnya %v", err, c.wantErr)
@@ -410,7 +410,7 @@ func TestAksesKelolaPertemuan(t *testing.T) {
 		for _, p := range pelaku {
 			t.Run(nama+" "+p.test, func(t *testing.T) {
 				repo := &fakeUbahRepo{id: uuid.New(), status: "terjadwal", tutor: p.tutor, siswa: siswa}
-				err := a.jalankan(NewService(repo, &fakeFoto{}, &fakeEmail{}), p.actor, repo.id)
+				err := a.jalankan(NewService(repo, &fakeFoto{}, &fakeEmail{}, &fakeAktivitas{}), p.actor, repo.id)
 				if !sameError(err, p.wantErr) {
 					t.Fatalf("error = %v, seharusnya %v", err, p.wantErr)
 				}
@@ -437,7 +437,7 @@ func TestTambahSiswaSetelahAbsensi(t *testing.T) {
 			siswa:   []uuid.UUID{uuid.New()},
 			absensi: &sekarang,
 		}
-		_, err := NewService(repo, nil, &fakeEmail{}).TambahSiswaPertemuan(context.Background(), a, repo.id, []uuid.UUID{uuid.New()})
+		_, err := NewService(repo, nil, &fakeEmail{}, &fakeAktivitas{}).TambahSiswaPertemuan(context.Background(), a, repo.id, []uuid.UUID{uuid.New()})
 		if !errors.Is(err, ErrPertemuanSudahAbsensi) {
 			t.Fatalf("owner %t: error = %v, seharusnya %v", a.IsOwner, err, ErrPertemuanSudahAbsensi)
 		}

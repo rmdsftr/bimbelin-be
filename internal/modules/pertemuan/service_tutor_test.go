@@ -265,7 +265,7 @@ func TestTambahTutorPertemuan(t *testing.T) {
 				{TutorID: citra},
 			},
 			baru:    []NewTutor{{TutorID: budi, Honor: honorIsi(50_001)}},
-			wantErr: &HonorMelebihiTotal{TotalHonor: rupiah(200_001), TotalPertemuan: rupiah(200_000)},
+			wantErr: &HonorMelebihiTotal{TotalHonor: uang(200_001), TotalPertemuan: uang(200_000)},
 		},
 		{
 			test:    "ditolak kalau pertemuan tidak ditemukan",
@@ -318,7 +318,7 @@ func TestTambahTutorPertemuan(t *testing.T) {
 				{TutorID: budi, Honor: honorIsi(60_000)},
 				{TutorID: citra, Honor: honorIsi(40_001)},
 			},
-			wantErr: &HonorMelebihiTotal{TotalHonor: rupiah(200_001), TotalPertemuan: rupiah(200_000)},
+			wantErr: &HonorMelebihiTotal{TotalHonor: uang(200_001), TotalPertemuan: uang(200_000)},
 		},
 		{
 			test:      "ditolak kalau jadwal tutor bentrok",
@@ -397,7 +397,7 @@ func TestTambahTutorPertemuan(t *testing.T) {
 				pertemuan: PertemuanTerkunci{
 					MapelID:        7,
 					Status:         cmp.Or(c.status, "terjadwal"),
-					TotalPertemuan: rupiah(200_000),
+					TotalPertemuan: uang(200_000),
 				},
 				calon:   calon,
 				bentrok: c.bentrok,
@@ -409,7 +409,7 @@ func TestTambahTutorPertemuan(t *testing.T) {
 			honorAwal := bagiHasil(repo.tutor)
 			repo.honor = honorAwal
 
-			detail, err := NewService(repo, nil, &fakeEmail{}).TambahTutorPertemuan(context.Background(), identity.Actor{IsOwner: true}, repo.id, c.baru)
+			detail, err := NewService(repo, nil, &fakeEmail{}, &fakeAktivitas{}).TambahTutorPertemuan(context.Background(), identity.Actor{IsOwner: true}, repo.id, c.baru)
 
 			if !sameError(err, c.wantErr) {
 				t.Fatalf("error = %v, seharusnya %v", err, c.wantErr)
@@ -483,7 +483,7 @@ func TestUbahTutorPertemuan(t *testing.T) {
 			honor:        50_000,
 			tambahan:     10_000,
 			honorLain:    40_000,
-			ubah:         UbahTutor{SetHonorTambahan: true, HonorTambahan: rupiah(25_000)},
+			ubah:         UbahTutor{SetHonorTambahan: true, HonorTambahan: uang(25_000)},
 			wantHonor:    50_000,
 			wantTambahan: 25_000,
 		},
@@ -493,7 +493,7 @@ func TestUbahTutorPertemuan(t *testing.T) {
 			honor:        50_000,
 			tambahan:     10_000,
 			honorLain:    40_000,
-			ubah:         UbahTutor{SetHonor: true, Honor: honorIsi(80_000), SetHonorTambahan: true, HonorTambahan: rupiah(5_000)},
+			ubah:         UbahTutor{SetHonor: true, Honor: honorIsi(80_000), SetHonorTambahan: true, HonorTambahan: uang(5_000)},
 			wantHonor:    80_000,
 			wantTambahan: 5_000,
 		},
@@ -513,7 +513,7 @@ func TestUbahTutorPertemuan(t *testing.T) {
 			total:        200_000,
 			honor:        50_000,
 			honorLain:    40_000,
-			ubah:         UbahTutor{SetHonorTambahan: true, HonorTambahan: rupiah(-50_000)},
+			ubah:         UbahTutor{SetHonorTambahan: true, HonorTambahan: uang(-50_000)},
 			wantHonor:    50_000,
 			wantTambahan: -50_000,
 		},
@@ -548,7 +548,7 @@ func TestUbahTutorPertemuan(t *testing.T) {
 			total:        50_000,
 			honor:        70_000,
 			honorLain:    70_000,
-			ubah:         UbahTutor{SetHonor: true, Honor: honorIsi(60_000), SetHonorTambahan: true, HonorTambahan: rupiah(10_000)},
+			ubah:         UbahTutor{SetHonor: true, Honor: honorIsi(60_000), SetHonorTambahan: true, HonorTambahan: uang(10_000)},
 			wantHonor:    60_000,
 			wantTambahan: 10_000,
 		},
@@ -592,7 +592,7 @@ func TestUbahTutorPertemuan(t *testing.T) {
 			total:     200_000,
 			honor:     50_000,
 			honorLain: 40_000,
-			ubah:      UbahTutor{SetHonorTambahan: true, HonorTambahan: rupiah(-50_001)},
+			ubah:      UbahTutor{SetHonorTambahan: true, HonorTambahan: uang(-50_001)},
 			wantErr:   &TotalHonorMinus{Nama: "Andi"},
 		},
 		{
@@ -602,7 +602,7 @@ func TestUbahTutorPertemuan(t *testing.T) {
 			tambahan:  10_000,
 			honorLain: 40_000,
 			ubah:      UbahTutor{SetHonor: true, Honor: honorIsi(150_001)},
-			wantErr:   &HonorMelebihiTotal{TotalHonor: rupiah(200_001), TotalPertemuan: rupiah(200_000)},
+			wantErr:   &HonorMelebihiTotal{TotalHonor: uang(200_001), TotalPertemuan: uang(200_000)},
 		},
 		{
 			test:      "ditolak kalau honor tambahan naik melebihi total pertemuan",
@@ -610,8 +610,8 @@ func TestUbahTutorPertemuan(t *testing.T) {
 			honor:     50_000,
 			tambahan:  10_000,
 			honorLain: 40_000,
-			ubah:      UbahTutor{SetHonorTambahan: true, HonorTambahan: rupiah(110_001)},
-			wantErr:   &HonorMelebihiTotal{TotalHonor: rupiah(200_001), TotalPertemuan: rupiah(200_000)},
+			ubah:      UbahTutor{SetHonorTambahan: true, HonorTambahan: uang(110_001)},
+			wantErr:   &HonorMelebihiTotal{TotalHonor: uang(200_001), TotalPertemuan: uang(200_000)},
 		},
 		{
 			test:      "ditolak kalau honor naik padahal total honor sudah melebihi total pertemuan",
@@ -619,7 +619,7 @@ func TestUbahTutorPertemuan(t *testing.T) {
 			honor:     70_000,
 			honorLain: 70_000,
 			ubah:      UbahTutor{SetHonor: true, Honor: honorIsi(70_001)},
-			wantErr:   &HonorMelebihiTotal{TotalHonor: rupiah(140_001), TotalPertemuan: rupiah(50_000)},
+			wantErr:   &HonorMelebihiTotal{TotalHonor: uang(140_001), TotalPertemuan: uang(50_000)},
 		},
 		{
 			test:      "gagal ambil tutor",
@@ -671,7 +671,7 @@ func TestUbahTutorPertemuan(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.test, func(t *testing.T) {
 			tutorAwal := []DataTutor{
-				{ID: uuid.New(), TutorID: andi, Nama: "Andi", Honor: honorIsi(c.honor), HonorTambahan: rupiah(c.tambahan)},
+				{ID: uuid.New(), TutorID: andi, Nama: "Andi", Honor: honorIsi(c.honor), HonorTambahan: uang(c.tambahan)},
 				{ID: uuid.New(), TutorID: budi, Nama: "Budi", Honor: honorIsi(c.honorLain)},
 			}
 			honorAwal := honorIsi(c.honor + c.tambahan + c.honorLain)
@@ -679,7 +679,7 @@ func TestUbahTutorPertemuan(t *testing.T) {
 				id: uuid.New(),
 				pertemuan: PertemuanTerkunci{
 					Status:         cmp.Or(c.status, "terjadwal"),
-					TotalPertemuan: rupiah(c.total),
+					TotalPertemuan: uang(c.total),
 				},
 				errs:     c.repoErr,
 				diproses: c.diproses,
@@ -690,7 +690,7 @@ func TestUbahTutorPertemuan(t *testing.T) {
 			ubah.PertemuanID = repo.id
 			ubah.TutorID = cmp.Or(ubah.TutorID, andi)
 
-			detail, err := NewService(repo, nil, nil).UbahTutorPertemuan(context.Background(), ubah)
+			detail, err := NewService(repo, nil, nil, &fakeAktivitas{}).UbahTutorPertemuan(context.Background(), identity.Actor{IsOwner: true}, ubah)
 
 			if !sameError(err, c.wantErr) {
 				t.Fatalf("error = %v, seharusnya %v", err, c.wantErr)
@@ -709,7 +709,7 @@ func TestUbahTutorPertemuan(t *testing.T) {
 				t.Fatalf("jumlah tutor = %d, seharusnya 2", len(detail.Tutor))
 			}
 			diubah, lain := detail.Tutor[0], detail.Tutor[1]
-			if !honorSama(diubah.Honor, honorIsi(c.wantHonor)) || !diubah.HonorTambahan.Equal(rupiah(c.wantTambahan)) {
+			if !honorSama(diubah.Honor, honorIsi(c.wantHonor)) || !diubah.HonorTambahan.Equal(uang(c.wantTambahan)) {
 				t.Errorf("honor = %v dan tambahan %s, seharusnya %d dan %d", diubah.Honor, diubah.HonorTambahan, c.wantHonor, c.wantTambahan)
 			}
 			if !reflect.DeepEqual(lain, tutorAwal[1]) {
@@ -755,7 +755,7 @@ func TestUbahHonorKosong(t *testing.T) {
 		{
 			test:         "berhasil isi honor dan honor tambahan sekaligus",
 			honorLain:    honorIsi(40_000),
-			ubah:         UbahTutor{SetHonor: true, Honor: honorIsi(70_000), SetHonorTambahan: true, HonorTambahan: rupiah(5_000)},
+			ubah:         UbahTutor{SetHonor: true, Honor: honorIsi(70_000), SetHonorTambahan: true, HonorTambahan: uang(5_000)},
 			wantHonor:    honorIsi(70_000),
 			wantTambahan: 5_000,
 			wantTotal:    honorIsi(115_000),
@@ -790,28 +790,28 @@ func TestUbahHonorKosong(t *testing.T) {
 		{
 			test:      "ditolak kalau isi honor tambahan padahal honor masih kosong",
 			honorLain: honorIsi(40_000),
-			ubah:      UbahTutor{SetHonorTambahan: true, HonorTambahan: rupiah(5_000)},
+			ubah:      UbahTutor{SetHonorTambahan: true, HonorTambahan: uang(5_000)},
 			wantErr:   ErrHonorBelumDiisi,
 		},
 		{
 			test:      "ditolak kalau honor yang diisi melebihi total pertemuan",
 			honorLain: honorIsi(40_000),
 			ubah:      UbahTutor{SetHonor: true, Honor: honorIsi(160_001)},
-			wantErr:   &HonorMelebihiTotal{TotalHonor: rupiah(200_001), TotalPertemuan: rupiah(200_000)},
+			wantErr:   &HonorMelebihiTotal{TotalHonor: uang(200_001), TotalPertemuan: uang(200_000)},
 		},
 	}
 
 	for _, c := range cases {
 		t.Run(c.test, func(t *testing.T) {
 			tutorAwal := []DataTutor{
-				{ID: uuid.New(), TutorID: andi, Nama: "Andi", Honor: c.honor, HonorTambahan: rupiah(c.tambahan)},
+				{ID: uuid.New(), TutorID: andi, Nama: "Andi", Honor: c.honor, HonorTambahan: uang(c.tambahan)},
 				{ID: uuid.New(), TutorID: budi, Nama: "Budi", Honor: c.honorLain},
 			}
 			repo := &fakeTutorRepo{
 				id: uuid.New(),
 				pertemuan: PertemuanTerkunci{
 					Status:         cmp.Or(c.status, "terjadwal"),
-					TotalPertemuan: rupiah(200_000),
+					TotalPertemuan: uang(200_000),
 				},
 				tutor: slices.Clone(tutorAwal),
 				honor: bagiHasil(tutorAwal),
@@ -820,7 +820,7 @@ func TestUbahHonorKosong(t *testing.T) {
 			ubah.PertemuanID = repo.id
 			ubah.TutorID = andi
 
-			detail, err := NewService(repo, nil, nil).UbahTutorPertemuan(context.Background(), ubah)
+			detail, err := NewService(repo, nil, nil, &fakeAktivitas{}).UbahTutorPertemuan(context.Background(), identity.Actor{IsOwner: true}, ubah)
 
 			if !sameError(err, c.wantErr) {
 				t.Fatalf("error = %v, seharusnya %v", err, c.wantErr)
@@ -832,7 +832,7 @@ func TestUbahHonorKosong(t *testing.T) {
 				return
 			}
 			got := detail.Tutor[0]
-			if !honorSama(got.Honor, c.wantHonor) || !got.HonorTambahan.Equal(rupiah(c.wantTambahan)) {
+			if !honorSama(got.Honor, c.wantHonor) || !got.HonorTambahan.Equal(uang(c.wantTambahan)) {
 				t.Errorf("honor = %v dan tambahan %s, seharusnya %v dan %d", got.Honor, got.HonorTambahan, c.wantHonor, c.wantTambahan)
 			}
 			if !honorSama(detail.Pertemuan.BagiHasilTutor, c.wantTotal) {
@@ -862,7 +862,7 @@ func TestBagiHasilTutorPertemuanBaru(t *testing.T) {
 }
 
 func honorIsi(n int64) *decimal.Decimal {
-	honor := rupiah(n)
+	honor := uang(n)
 	return &honor
 }
 
@@ -873,7 +873,7 @@ func honorSama(a, b *decimal.Decimal) bool {
 	return a.Equal(*b)
 }
 
-func rupiah(n int64) decimal.Decimal {
+func uang(n int64) decimal.Decimal {
 	return decimal.NewFromInt(n)
 }
 

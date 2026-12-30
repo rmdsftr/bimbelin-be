@@ -470,9 +470,10 @@ func (q *Queries) ListRataNilaiPertemuanSiswa(ctx context.Context, pertemuanSisw
 }
 
 const lockLaporanUntukUbah = `-- name: LockLaporanUntukUbah :one
-SELECT l.status, l.periode_mulai, l.periode_selesai, m.nama_mapel
+SELECT l.status, l.periode_mulai, l.periode_selesai, m.nama_mapel, s.nama_siswa
 FROM laporan_siswa l
 JOIN mapel m ON m.id = l.mapel_id
+JOIN siswa s ON s.id = l.siswa_id
 WHERE l.id = $1
 FOR NO KEY UPDATE OF l
 `
@@ -482,6 +483,7 @@ type LockLaporanUntukUbahRow struct {
 	PeriodeMulai   pgtype.Date       `json:"periode_mulai"`
 	PeriodeSelesai pgtype.Date       `json:"periode_selesai"`
 	NamaMapel      string            `json:"nama_mapel"`
+	NamaSiswa      string            `json:"nama_siswa"`
 }
 
 func (q *Queries) LockLaporanUntukUbah(ctx context.Context, id uuid.UUID) (LockLaporanUntukUbahRow, error) {
@@ -492,6 +494,7 @@ func (q *Queries) LockLaporanUntukUbah(ctx context.Context, id uuid.UUID) (LockL
 		&i.PeriodeMulai,
 		&i.PeriodeSelesai,
 		&i.NamaMapel,
+		&i.NamaSiswa,
 	)
 	return i, err
 }

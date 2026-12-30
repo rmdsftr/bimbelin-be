@@ -52,7 +52,7 @@ func (r *Repository) CariMateriDipakaiPenilaian(ctx context.Context, pertemuanID
 	return topik, true, nil
 }
 
-func (r *Repository) BuatMateri(ctx context.Context, mapelID int64, m MateriBaru) (int64, error) {
+func (r *Repository) BuatMateri(ctx context.Context, mapelID int64, m MateriBaru) (MateriDibuat, error) {
 	id, err := r.q.CreateMateri(ctx, sqlc.CreateMateriParams{
 		MapelID:   mapelID,
 		JenjangID: m.JenjangID,
@@ -60,15 +60,25 @@ func (r *Repository) BuatMateri(ctx context.Context, mapelID int64, m MateriBaru
 		Deskripsi: m.Deskripsi,
 	})
 	if melanggarConstraint(err, "23505", "materi_mapel_jenjang_topik_lower_key") {
-		return 0, &MateriSudahAda{Topik: m.Topik}
+		return MateriDibuat{}, &MateriSudahAda{Topik: m.Topik}
 	}
 	if melanggarConstraint(err, "23503", "materi_jenjang_id_fkey") {
-		return 0, ErrJenjangTidakDitemukan
+		return MateriDibuat{}, ErrJenjangTidakDitemukan
 	}
 	if err != nil {
-		return 0, fmt.Errorf("buat materi baru: %w", err)
+		return MateriDibuat{}, fmt.Errorf("buat materi baru: %w", err)
 	}
-	return id, nil
+
+	row, err := r.q.GetMateri(ctx, id)
+	if err != nil {
+		return MateriDibuat{}, fmt.Errorf("ambil materi baru: %w", err)
+	}
+	return MateriDibuat{
+		ID:          id,
+		Topik:       row.Topik,
+		NamaMapel:   row.NamaMapel,
+		NamaJenjang: row.NamaJenjang,
+	}, nil
 }
 
 func (r *Repository) GantiMateri(ctx context.Context, pertemuanID uuid.UUID, mapelID int64, ids []int64) error {

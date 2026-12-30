@@ -29,7 +29,7 @@ func (f *fakeEmail) penerima() []string {
 }
 
 func (r *fakeUbahRepo) GetTutorUntukHapus(ctx context.Context, id, tutorID uuid.UUID) (TutorUntukHapus, error) {
-	return TutorUntukHapus{ID: tutorID, JumlahTutor: int64(len(r.tutor))}, nil
+	return TutorUntukHapus{ID: tutorID, Nama: "Dewi", JumlahTutor: int64(len(r.tutor))}, nil
 }
 
 func (r *fakeUbahRepo) HapusPenilaianTutor(ctx context.Context, id, tutorID uuid.UUID) error {
@@ -47,7 +47,7 @@ func (r *fakeUbahRepo) GetMapel(ctx context.Context, id int64) (MapelPertemuan, 
 func (r *fakeUbahRepo) LockCalonTutor(ctx context.Context, mapelID int64, ids []uuid.UUID) ([]CalonTutor, error) {
 	calon := make([]CalonTutor, 0, len(ids))
 	for _, id := range ids {
-		calon = append(calon, CalonTutor{ID: id})
+		calon = append(calon, CalonTutor{ID: id, Nama: "Sari"})
 	}
 	return calon, nil
 }
@@ -178,7 +178,7 @@ func TestPenerimaEmailPertemuan(t *testing.T) {
 			}
 
 			email := &fakeEmail{}
-			if err := c.jalankan(NewService(repo, &fakeFoto{}, email), repo.id); err != nil {
+			if err := c.jalankan(NewService(repo, &fakeFoto{}, email, &fakeAktivitas{}), repo.id); err != nil {
 				t.Fatal(err)
 			}
 			if !slices.Equal(email.penerima(), c.want) {
@@ -207,7 +207,7 @@ func TestEmailTidakTerkirimKalauGagal(t *testing.T) {
 	lusa := jadwal.Tanggal.AddDate(0, 0, 1)
 	email := &fakeEmail{}
 
-	_, err := NewService(repo, nil, email).UbahPertemuan(context.Background(), identity.Actor{IsOwner: true}, UbahPertemuan{PertemuanID: repo.id, Tanggal: &lusa})
+	_, err := NewService(repo, nil, email, &fakeAktivitas{}).UbahPertemuan(context.Background(), identity.Actor{IsOwner: true}, UbahPertemuan{PertemuanID: repo.id, Tanggal: &lusa})
 	if err == nil {
 		t.Fatal("seharusnya ditolak karena bentrok")
 	}

@@ -31,8 +31,8 @@ type repository interface {
 	SimpanLaporan(ctx context.Context, n LaporanBaru, narasi string) (DetailLaporan, error)
 	ListLaporanSiswa(ctx context.Context, siswaID uuid.UUID, f LaporanFilter) ([]DetailLaporan, int64, error)
 	UbahLaporan(ctx context.Context, u UbahLaporan) (DetailLaporan, error)
-	HapusLaporan(ctx context.Context, id uuid.UUID) error
-	FinalkanLaporan(ctx context.Context, id uuid.UUID) (DetailLaporan, error)
+	HapusLaporan(ctx context.Context, id uuid.UUID) (RingkasanLaporan, error)
+	FinalkanLaporan(ctx context.Context, id uuid.UUID) (LaporanDifinalkan, error)
 	GetDataPDF(ctx context.Context, id uuid.UUID) (DataPDF, error)
 }
 
@@ -43,13 +43,15 @@ type penulis interface {
 type Service struct {
 	repo      repository
 	penulis   penulis
+	aktivitas pencatatAktivitas
 	instruksi string
 }
 
-func NewService(repo repository, p penulis) *Service {
+func NewService(repo repository, p penulis, aktivitas pencatatAktivitas) *Service {
 	return &Service{
 		repo:      repo,
 		penulis:   p,
+		aktivitas: aktivitas,
 		instruksi: strings.TrimSpace(instruksiNarasi),
 	}
 }
@@ -218,7 +220,7 @@ func periodeOpsional(nama string, v optional.Value[string]) (*time.Time, error) 
 	return &t, nil
 }
 
-func (s *Service) UbahStatusLaporan(ctx context.Context, id uuid.UUID, body UbahStatusLaporanRequest) (DetailLaporan, error) {
+func (s *Service) UbahStatusLaporan(ctx context.Context, userID, id uuid.UUID, body UbahStatusLaporanRequest) (DetailLaporan, error) {
 	switch strings.TrimSpace(body.Status) {
 	case "":
 		return DetailLaporan{}, httpx.BadRequest("Status wajib diisi", nil)
@@ -227,7 +229,7 @@ func (s *Service) UbahStatusLaporan(ctx context.Context, id uuid.UUID, body Ubah
 		return DetailLaporan{}, httpx.BadRequest("Status harus final", nil)
 	}
 
-	detail, err := s.repo.FinalkanLaporan(ctx, id)
+	laporan, err := s.repo.FinalkanLaporan(ctx, id)
 	switch {
 	case errors.Is(err, ErrLaporanTidakDitemukan):
 		return DetailLaporan{}, httpx.NotFound("Laporan tidak ditemukan", err)
@@ -236,18 +238,24 @@ func (s *Service) UbahStatusLaporan(ctx context.Context, id uuid.UUID, body Ubah
 	case err != nil:
 		return DetailLaporan{}, err
 	}
-	return detail, nil
+
+	s.aktivitas.Catat(ctx, userID, "Memfinalkan "+sebutLaporan(laporan.Ringkasan))
+	return laporan.Detail, nil
 }
 
-func (s *Service) HapusLaporan(ctx context.Context, id uuid.UUID) error {
-	err := s.repo.HapusLaporan(ctx, id)
+func (s *Service) HapusLaporan(ctx context.Context, userID, id uuid.UUID) error {
+	ringkasan, err := s.repo.HapusLaporan(ctx, id)
 	switch {
 	case errors.Is(err, ErrLaporanTidakDitemukan):
 		return httpx.NotFound("Laporan tidak ditemukan", err)
 	case errors.Is(err, ErrLaporanSudahFinal):
 		return httpx.BadRequest("Laporan yang sudah final tidak bisa dihapus", err)
+	case err != nil:
+		return err
 	}
-	return err
+
+	s.aktivitas.Catat(ctx, userID, "Menghapus "+sebutLaporan(ringkasan))
+	return nil
 }
 
 func (s *Service) DownloadPDF(ctx context.Context, id uuid.UUID) (FilePDF, error) {

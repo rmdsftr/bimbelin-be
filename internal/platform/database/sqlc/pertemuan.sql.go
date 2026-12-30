@@ -472,7 +472,7 @@ func (q *Queries) GetPertemuanSiswaUntukHapus(ctx context.Context, arg GetPertem
 }
 
 const getPertemuanSiswaUntukUbah = `-- name: GetPertemuanSiswaUntukUbah :one
-SELECT ps.id, s.nama_siswa, ps.tarif, ps.is_hadir,
+SELECT ps.id, s.nama_siswa, ps.tarif, ps.is_hadir, ps.biaya_tambahan, ps.catatan,
        EXISTS (SELECT 1 FROM tagihan_item ti WHERE ti.pertemuan_siswa_id = ps.id) AS sudah_ditagih
 FROM pertemuan_siswa ps
 JOIN siswa s ON s.id = ps.siswa_id
@@ -486,11 +486,13 @@ type GetPertemuanSiswaUntukUbahParams struct {
 }
 
 type GetPertemuanSiswaUntukUbahRow struct {
-	ID           uuid.UUID       `json:"id"`
-	NamaSiswa    string          `json:"nama_siswa"`
-	Tarif        decimal.Decimal `json:"tarif"`
-	IsHadir      bool            `json:"is_hadir"`
-	SudahDitagih bool            `json:"sudah_ditagih"`
+	ID            uuid.UUID       `json:"id"`
+	NamaSiswa     string          `json:"nama_siswa"`
+	Tarif         decimal.Decimal `json:"tarif"`
+	IsHadir       bool            `json:"is_hadir"`
+	BiayaTambahan decimal.Decimal `json:"biaya_tambahan"`
+	Catatan       *string         `json:"catatan"`
+	SudahDitagih  bool            `json:"sudah_ditagih"`
 }
 
 func (q *Queries) GetPertemuanSiswaUntukUbah(ctx context.Context, arg GetPertemuanSiswaUntukUbahParams) (GetPertemuanSiswaUntukUbahRow, error) {
@@ -501,6 +503,8 @@ func (q *Queries) GetPertemuanSiswaUntukUbah(ctx context.Context, arg GetPertemu
 		&i.NamaSiswa,
 		&i.Tarif,
 		&i.IsHadir,
+		&i.BiayaTambahan,
+		&i.Catatan,
 		&i.SudahDitagih,
 	)
 	return i, err
@@ -1287,7 +1291,7 @@ func (q *Queries) LockPertemuanUntukMateri(ctx context.Context, id uuid.UUID) (L
 }
 
 const lockPertemuanUntukUbah = `-- name: LockPertemuanUntukUbah :one
-SELECT mapel_id, status, tanggal, jam_mulai, durasi_menit, total_pertemuan
+SELECT mapel_id, status, tanggal, jam_mulai, durasi_menit, total_pertemuan, catatan
 FROM pertemuan
 WHERE id = $1
 FOR NO KEY UPDATE
@@ -1300,6 +1304,7 @@ type LockPertemuanUntukUbahRow struct {
 	JamMulai       pgtype.Time         `json:"jam_mulai"`
 	DurasiMenit    int16               `json:"durasi_menit"`
 	TotalPertemuan decimal.Decimal     `json:"total_pertemuan"`
+	Catatan        *string             `json:"catatan"`
 }
 
 func (q *Queries) LockPertemuanUntukUbah(ctx context.Context, id uuid.UUID) (LockPertemuanUntukUbahRow, error) {
@@ -1312,6 +1317,7 @@ func (q *Queries) LockPertemuanUntukUbah(ctx context.Context, id uuid.UUID) (Loc
 		&i.JamMulai,
 		&i.DurasiMenit,
 		&i.TotalPertemuan,
+		&i.Catatan,
 	)
 	return i, err
 }

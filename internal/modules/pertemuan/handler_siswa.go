@@ -13,7 +13,7 @@ import (
 
 type siswaService interface {
 	TambahSiswaPertemuan(ctx context.Context, a identity.Actor, id uuid.UUID, siswaIDs []uuid.UUID) (DataDetail, error)
-	UbahSiswaPertemuan(ctx context.Context, u UbahSiswa) (DataDetail, error)
+	UbahSiswaPertemuan(ctx context.Context, a identity.Actor, u UbahSiswa) (DataDetail, error)
 	HapusSiswaPertemuan(ctx context.Context, a identity.Actor, id, siswaID uuid.UUID) (DataDetail, error)
 }
 
@@ -64,6 +64,12 @@ func (h *Handler) UbahSiswaPertemuan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	actor, err := auth.CurrentUser(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
 	var body UbahSiswaRequest
 	if err := httpx.BindBody(w, r, &body); err != nil {
 		httpx.WriteError(w, r, err)
@@ -76,7 +82,7 @@ func (h *Handler) UbahSiswaPertemuan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	detail, err := h.svc.UbahSiswaPertemuan(r.Context(), ubah)
+	detail, err := h.svc.UbahSiswaPertemuan(r.Context(), actor, ubah)
 	if err != nil {
 		httpx.WriteError(w, r, errorUbahSiswa(err))
 		return

@@ -1,10 +1,18 @@
 -- name: ListTutorAktifByIDs :many
 SELECT id FROM users WHERE id = ANY(@ids::uuid[]) AND is_active FOR SHARE;
 
--- name: TambahTutorMapel :execrows
-INSERT INTO mapel_tutor (user_id, mapel_id)
-SELECT unnest(@user_ids::uuid[]), @mapel_id::bigint
-ON CONFLICT DO NOTHING;
+-- name: TambahTutorMapel :many
+WITH baru AS (
+    INSERT INTO mapel_tutor (user_id, mapel_id)
+    SELECT unnest(@user_ids::uuid[]), @mapel_id::bigint
+    ON CONFLICT DO NOTHING
+    RETURNING user_id, mapel_id
+)
+SELECT u.nama, m.nama_mapel
+FROM baru
+JOIN users u ON u.id = baru.user_id
+JOIN mapel m ON m.id = baru.mapel_id
+ORDER BY LOWER(u.nama), u.id;
 
 -- name: ListMapelTutor :many
 SELECT m.id, m.nama_mapel, m.is_active
@@ -46,12 +54,14 @@ WHERE tm.mapel_id = ANY(@mapel_ids::bigint[]) AND u.is_active
 ORDER BY tm.mapel_id, LOWER(u.nama), u.id;
 
 -- name: GetTutorMapelUntukHapus :one
-SELECT EXISTS (
+SELECT u.nama, m.nama_mapel, EXISTS (
     SELECT 1 FROM pertemuan_tutor pt
     JOIN pertemuan p ON p.id = pt.pertemuan_id
     WHERE pt.tutor_id = tm.user_id AND p.mapel_id = tm.mapel_id
 ) AS sudah_ada_pertemuan
 FROM mapel_tutor tm
+JOIN users u ON u.id = tm.user_id
+JOIN mapel m ON m.id = tm.mapel_id
 WHERE tm.mapel_id = @mapel_id::bigint AND tm.user_id = @user_id::uuid;
 
 -- name: HapusTutorMapel :execrows

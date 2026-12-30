@@ -13,7 +13,7 @@ import (
 
 type tutorService interface {
 	TambahTutorPertemuan(ctx context.Context, a identity.Actor, id uuid.UUID, baru []NewTutor) (DataDetail, error)
-	UbahTutorPertemuan(ctx context.Context, u UbahTutor) (DataDetail, error)
+	UbahTutorPertemuan(ctx context.Context, a identity.Actor, u UbahTutor) (DataDetail, error)
 	HapusTutorPertemuan(ctx context.Context, a identity.Actor, id, tutorID uuid.UUID) (DataDetail, error)
 }
 
@@ -64,6 +64,12 @@ func (h *Handler) UbahTutorPertemuan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	actor, err := auth.CurrentUser(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
 	var body UbahTutorRequest
 	if err := httpx.BindBody(w, r, &body); err != nil {
 		httpx.WriteError(w, r, err)
@@ -76,7 +82,7 @@ func (h *Handler) UbahTutorPertemuan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	detail, err := h.svc.UbahTutorPertemuan(r.Context(), ubah)
+	detail, err := h.svc.UbahTutorPertemuan(r.Context(), actor, ubah)
 	if err != nil {
 		httpx.WriteError(w, r, errorUbahTutor(err))
 		return

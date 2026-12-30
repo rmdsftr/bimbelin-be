@@ -33,7 +33,7 @@ type service interface {
 	HapusFotoUser(ctx context.Context, id uuid.UUID) (DetailUser, error)
 	DeleteUser(ctx context.Context, aktorID, id uuid.UUID) error
 	GetListUsers(ctx context.Context, p ListParams) ([]User, int64, error)
-	CreateUser(ctx context.Context, body CreateUserRequest) (User, error)
+	CreateUser(ctx context.Context, aktorID uuid.UUID, body CreateUserRequest) (User, error)
 	GetRingkasan(ctx context.Context) (RingkasanUsers, error)
 }
 
@@ -109,13 +109,19 @@ func (h *Handler) ListUsers(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) CreateUser(w http.ResponseWriter, r *http.Request) {
+	actor, err := auth.CurrentUser(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
 	var body CreateUserRequest
 	if err := httpx.BindBody(w, r, &body); err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
 
-	u, err := h.svc.CreateUser(r.Context(), body)
+	u, err := h.svc.CreateUser(r.Context(), actor.UserID, body)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return

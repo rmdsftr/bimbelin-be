@@ -256,7 +256,7 @@ func TestHapusPertemuan(t *testing.T) {
 				id = uuid.New()
 			}
 
-			err := NewService(repo, penyimpanan, &fakeEmail{}).HapusPertemuan(context.Background(), identity.Actor{IsOwner: true}, id)
+			err := NewService(repo, penyimpanan, &fakeEmail{}, &fakeAktivitas{}).HapusPertemuan(context.Background(), identity.Actor{IsOwner: true}, id)
 
 			if !sameError(err, c.wantErr) {
 				t.Fatalf("error = %v, seharusnya %v", err, c.wantErr)
@@ -351,7 +351,7 @@ func TestUbahStatusPertemuan(t *testing.T) {
 			}
 			penyimpanan := &fakeFoto{}
 
-			_, err := NewService(repo, penyimpanan, &fakeEmail{}).UbahStatusPertemuan(context.Background(), identity.Actor{IsOwner: true}, repo.id, c.status)
+			_, err := NewService(repo, penyimpanan, &fakeEmail{}, &fakeAktivitas{}).UbahStatusPertemuan(context.Background(), identity.Actor{IsOwner: true}, repo.id, c.status)
 
 			if !sameError(err, c.wantErr) {
 				t.Fatalf("error = %v, seharusnya %v", err, c.wantErr)

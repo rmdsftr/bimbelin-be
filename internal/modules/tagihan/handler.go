@@ -17,7 +17,7 @@ type service interface {
 	CreateTagihan(ctx context.Context, createdBy uuid.UUID, body CreateTagihanRequest) (DetailTagihan, error)
 	GetListTagihan(ctx context.Context, p ListTagihanParams) ([]TagihanListItem, int64, error)
 	GetDetailTagihan(ctx context.Context, id uuid.UUID) (DetailTagihan, error)
-	UbahStatusTagihan(ctx context.Context, id uuid.UUID, body UbahStatusTagihanRequest) (DetailTagihan, error)
+	UbahStatusTagihan(ctx context.Context, userID, id uuid.UUID, body UbahStatusTagihanRequest) (DetailTagihan, error)
 	UbahTagihan(ctx context.Context, id uuid.UUID, body UbahTagihanRequest) (DetailTagihan, error)
 	TambahItemTagihan(ctx context.Context, id uuid.UUID, body TambahItemRequest) (DetailTagihan, error)
 	HapusItemTagihan(ctx context.Context, id, itemID uuid.UUID) (DetailTagihan, error)
@@ -145,6 +145,12 @@ func (h *Handler) DetailTagihan(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) UbahStatusTagihan(w http.ResponseWriter, r *http.Request) {
+	actor, err := auth.CurrentUser(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
 	id, err := pathUUID(r, "id")
 	if err != nil {
 		httpx.WriteError(w, r, err)
@@ -157,7 +163,7 @@ func (h *Handler) UbahStatusTagihan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	detail, err := h.svc.UbahStatusTagihan(r.Context(), id, body)
+	detail, err := h.svc.UbahStatusTagihan(r.Context(), actor.UserID, id, body)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return

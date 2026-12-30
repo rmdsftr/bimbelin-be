@@ -49,6 +49,7 @@ func (s *Service) CreatePertemuan(ctx context.Context, n NewPertemuan) (Pertemua
 		return PertemuanDibuat{}, err
 	}
 
+	s.aktivitas.Catat(ctx, n.CreatedBy, "Menambah "+sebutPertemuan(dibuat.NamaMapel, dibuat.JadwalPertemuan))
 	s.emailJadwalBaru(untukEmail, idTutor(n.Tutor), n.CreatedBy)
 	return dibuat, nil
 }
@@ -162,6 +163,7 @@ func (s *Service) ubahPertemuan(ctx context.Context, name string, id uuid.UUID, 
 
 func (s *Service) UbahPertemuan(ctx context.Context, a identity.Actor, u UbahPertemuan) (DataDetail, error) {
 	var lama, baru PertemuanEmail
+	var catatanBerubah bool
 	detail, err := s.ubahPertemuan(ctx, "ubah pertemuan", u.PertemuanID, func(tx repository, p PertemuanTerkunci) error {
 		if err := cekSatuSatunyaTutor(ctx, tx, a, u.PertemuanID); err != nil {
 			return err
@@ -184,12 +186,16 @@ func (s *Service) UbahPertemuan(ctx context.Context, a identity.Actor, u UbahPer
 		if u.Lokasi != nil {
 			baru.Lokasi = *u.Lokasi
 		}
+		catatanBerubah = u.SetCatatan && teksAtauKosong(p.Catatan) != teksAtauKosong(u.Catatan)
 		return tx.UbahPertemuan(ctx, jadwal, u)
 	})
 	if err != nil {
 		return DataDetail{}, err
 	}
 
+	if aktivitas := aktivitasUbahPertemuan(lama, baru, catatanBerubah); aktivitas != "" {
+		s.aktivitas.Catat(ctx, a.UserID, aktivitas)
+	}
 	s.emailJadwalDiubah(lama, baru, a.UserID)
 	return detail, nil
 }
@@ -229,6 +235,12 @@ func (s *Service) UbahStatusPertemuan(ctx context.Context, a identity.Actor, id 
 		return DataDetail{}, err
 	}
 
+	kegiatan := "Menyelesaikan"
+	if status == statusBatal {
+		kegiatan = "Membatalkan"
+	}
+	s.aktivitas.Catat(ctx, a.UserID, kegiatan+" "+sebutPertemuan(detail.Pertemuan.NamaMapel, detail.Pertemuan.JadwalPertemuan))
+
 	s.hapusFoto(ctx, fotoDihapus)
 	if status == statusBatal {
 		s.emailDibatalkan(untukEmail, a.UserID)
@@ -264,6 +276,8 @@ func (s *Service) HapusPertemuan(ctx context.Context, a identity.Actor, id uuid.
 	if err != nil {
 		return err
 	}
+
+	s.aktivitas.Catat(ctx, a.UserID, "Menghapus "+sebutPertemuan(untukEmail.NamaMapel, untukEmail.JadwalPertemuan))
 
 	s.hapusFoto(ctx, fotoDihapus)
 	if !sudahBatal {

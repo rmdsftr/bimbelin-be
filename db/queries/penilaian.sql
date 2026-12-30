@@ -115,7 +115,11 @@ WHERE kp.penilaian_id = $1
 ORDER BY kp.urutan;
 
 -- name: LockPertemuanUntukIsiPenilaian :one
-SELECT status, tanggal, jam_mulai FROM pertemuan WHERE id = $1 FOR NO KEY UPDATE;
+SELECT p.status, p.tanggal, p.jam_mulai, p.absensi_at, m.nama_mapel
+FROM pertemuan p
+JOIN mapel m ON m.id = p.mapel_id
+WHERE p.id = $1
+FOR NO KEY UPDATE OF p;
 
 -- name: IsiKomponenPenilaian :execrows
 UPDATE komponen_penilaian k
@@ -132,7 +136,7 @@ WHERE k.id = u.id AND k.penilaian_id = @penilaian_id::uuid;
 UPDATE penilaian SET catatan_tutor = sqlc.narg(catatan_tutor)::text WHERE id = @id::uuid;
 
 -- name: ListSiswaUntukAbsensi :many
-SELECT ps.id, ps.siswa_id, s.nama_siswa, ps.is_hadir, ps.durasi_tambahan,
+SELECT ps.id, ps.siswa_id, s.nama_siswa, ps.is_hadir, ps.durasi_tambahan, ps.biaya_tambahan,
        EXISTS (SELECT 1 FROM tagihan_item ti WHERE ti.pertemuan_siswa_id = ps.id) AS sudah_ditagih,
        EXISTS (
            SELECT 1 FROM penilaian pn

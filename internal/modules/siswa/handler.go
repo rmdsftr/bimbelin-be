@@ -8,21 +8,22 @@ import (
 
 	"bimbelin/internal/helpers/pagination"
 	"bimbelin/internal/platform/httpx"
+	"bimbelin/internal/platform/middleware/auth"
 )
 
 type service interface {
-	CreateSiswa(ctx context.Context, body CreateSiswaRequest) (Siswa, error)
+	CreateSiswa(ctx context.Context, aktorID uuid.UUID, body CreateSiswaRequest) (Siswa, error)
 	ListSekolah(ctx context.Context, search string) ([]string, error)
 	GetListSiswa(ctx context.Context, p ListSiswaParams) ([]SiswaListItem, int64, error)
 	GetSiswa(ctx context.Context, id uuid.UUID) (Siswa, error)
-	UpdateSiswa(ctx context.Context, id uuid.UUID, body UpdateSiswaRequest) (Siswa, error)
-	UbahStatusSiswa(ctx context.Context, id uuid.UUID, body UbahStatusSiswaRequest) (Siswa, error)
-	DeleteSiswa(ctx context.Context, id uuid.UUID) error
+	UpdateSiswa(ctx context.Context, aktorID, id uuid.UUID, body UpdateSiswaRequest) (Siswa, error)
+	UbahStatusSiswa(ctx context.Context, aktorID, id uuid.UUID, body UbahStatusSiswaRequest) (Siswa, error)
+	DeleteSiswa(ctx context.Context, aktorID, id uuid.UUID) error
 	GetRingkasan(ctx context.Context) (RingkasanSiswa, error)
-	CreateTarif(ctx context.Context, body CreateTarifRequest) (TarifSiswa, error)
+	CreateTarif(ctx context.Context, aktorID uuid.UUID, body CreateTarifRequest) (TarifSiswa, error)
 	ListTarif(ctx context.Context, siswaID uuid.UUID) ([]TarifSiswaItem, error)
-	UpdateTarif(ctx context.Context, id uuid.UUID, body UpdateTarifRequest) (TarifSiswa, error)
-	DeleteTarif(ctx context.Context, id uuid.UUID) error
+	UpdateTarif(ctx context.Context, aktorID, id uuid.UUID, body UpdateTarifRequest) (TarifSiswa, error)
+	DeleteTarif(ctx context.Context, aktorID, id uuid.UUID) error
 }
 
 type Handler struct {
@@ -36,13 +37,19 @@ func NewHandler(svc service) *Handler {
 }
 
 func (h *Handler) CreateSiswa(w http.ResponseWriter, r *http.Request) {
+	actor, err := auth.CurrentUser(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
 	var body CreateSiswaRequest
 	if err := httpx.BindBody(w, r, &body); err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
 
-	s, err := h.svc.CreateSiswa(r.Context(), body)
+	s, err := h.svc.CreateSiswa(r.Context(), actor.UserID, body)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -106,13 +113,19 @@ func (h *Handler) UpdateSiswa(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	actor, err := auth.CurrentUser(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
 	var body UpdateSiswaRequest
 	if err := httpx.BindBody(w, r, &body); err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
 
-	s, err := h.svc.UpdateSiswa(r.Context(), id, body)
+	s, err := h.svc.UpdateSiswa(r.Context(), actor.UserID, id, body)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -128,13 +141,19 @@ func (h *Handler) UbahStatusSiswa(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	actor, err := auth.CurrentUser(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
 	var body UbahStatusSiswaRequest
 	if err := httpx.BindBody(w, r, &body); err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
 
-	s, err := h.svc.UbahStatusSiswa(r.Context(), id, body)
+	s, err := h.svc.UbahStatusSiswa(r.Context(), actor.UserID, id, body)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -154,7 +173,13 @@ func (h *Handler) DeleteSiswa(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.svc.DeleteSiswa(r.Context(), id); err != nil {
+	actor, err := auth.CurrentUser(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	if err := h.svc.DeleteSiswa(r.Context(), actor.UserID, id); err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
@@ -173,13 +198,19 @@ func (h *Handler) RingkasanSiswa(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) CreateTarif(w http.ResponseWriter, r *http.Request) {
+	actor, err := auth.CurrentUser(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
 	var body CreateTarifRequest
 	if err := httpx.BindBody(w, r, &body); err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
 
-	t, err := h.svc.CreateTarif(r.Context(), body)
+	t, err := h.svc.CreateTarif(r.Context(), actor.UserID, body)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -211,13 +242,19 @@ func (h *Handler) UpdateTarif(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	actor, err := auth.CurrentUser(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
 	var body UpdateTarifRequest
 	if err := httpx.BindBody(w, r, &body); err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
 
-	t, err := h.svc.UpdateTarif(r.Context(), id, body)
+	t, err := h.svc.UpdateTarif(r.Context(), actor.UserID, id, body)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -233,7 +270,13 @@ func (h *Handler) DeleteTarif(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.svc.DeleteTarif(r.Context(), id); err != nil {
+	actor, err := auth.CurrentUser(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	if err := h.svc.DeleteTarif(r.Context(), actor.UserID, id); err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}

@@ -459,10 +459,10 @@ func periodeBaru(l sqlc.LockLaporanUntukUbahRow, u UbahLaporan, pertemuan []sqlc
 	return mulai, selesai, nil
 }
 
-func (r *Repository) FinalkanLaporan(ctx context.Context, id uuid.UUID) (DetailLaporan, error) {
+func (r *Repository) FinalkanLaporan(ctx context.Context, id uuid.UUID) (LaporanDifinalkan, error) {
 	tx, err := r.db.Begin(ctx)
 	if err != nil {
-		return DetailLaporan{}, fmt.Errorf("mulai transaksi finalkan laporan: %w", err)
+		return LaporanDifinalkan{}, fmt.Errorf("mulai transaksi finalkan laporan: %w", err)
 	}
 	defer tx.Rollback(ctx)
 
@@ -470,31 +470,31 @@ func (r *Repository) FinalkanLaporan(ctx context.Context, id uuid.UUID) (DetailL
 
 	l, err := kunciLaporan(ctx, q, id)
 	if err != nil {
-		return DetailLaporan{}, err
+		return LaporanDifinalkan{}, err
 	}
 	if l.Status == sqlc.StatusDokumenEnumFinal {
-		return DetailLaporan{}, ErrLaporanSudahFinal
+		return LaporanDifinalkan{}, ErrLaporanSudahFinal
 	}
 
 	if err := q.UbahStatusLaporan(ctx, sqlc.UbahStatusLaporanParams{Status: sqlc.StatusDokumenEnumFinal, ID: id}); err != nil {
-		return DetailLaporan{}, fmt.Errorf("finalkan laporan: %w", err)
+		return LaporanDifinalkan{}, fmt.Errorf("finalkan laporan: %w", err)
 	}
 
 	detail, err := bacaDetail(ctx, q, id)
 	if err != nil {
-		return DetailLaporan{}, err
+		return LaporanDifinalkan{}, err
 	}
 
 	if err := tx.Commit(ctx); err != nil {
-		return DetailLaporan{}, fmt.Errorf("commit finalkan laporan: %w", err)
+		return LaporanDifinalkan{}, fmt.Errorf("commit finalkan laporan: %w", err)
 	}
-	return detail, nil
+	return LaporanDifinalkan{Detail: detail, Ringkasan: ringkasanDari(l)}, nil
 }
 
-func (r *Repository) HapusLaporan(ctx context.Context, id uuid.UUID) error {
+func (r *Repository) HapusLaporan(ctx context.Context, id uuid.UUID) (RingkasanLaporan, error) {
 	tx, err := r.db.Begin(ctx)
 	if err != nil {
-		return fmt.Errorf("mulai transaksi hapus laporan: %w", err)
+		return RingkasanLaporan{}, fmt.Errorf("mulai transaksi hapus laporan: %w", err)
 	}
 	defer tx.Rollback(ctx)
 
@@ -502,20 +502,20 @@ func (r *Repository) HapusLaporan(ctx context.Context, id uuid.UUID) error {
 
 	l, err := kunciLaporan(ctx, q, id)
 	if err != nil {
-		return err
+		return RingkasanLaporan{}, err
 	}
 	if l.Status == sqlc.StatusDokumenEnumFinal {
-		return ErrLaporanSudahFinal
+		return RingkasanLaporan{}, ErrLaporanSudahFinal
 	}
 
 	if err := q.HapusLaporan(ctx, id); err != nil {
-		return fmt.Errorf("hapus laporan: %w", err)
+		return RingkasanLaporan{}, fmt.Errorf("hapus laporan: %w", err)
 	}
 
 	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("commit hapus laporan: %w", err)
+		return RingkasanLaporan{}, fmt.Errorf("commit hapus laporan: %w", err)
 	}
-	return nil
+	return ringkasanDari(l), nil
 }
 
 func kunciLaporan(ctx context.Context, q *sqlc.Queries, id uuid.UUID) (sqlc.LockLaporanUntukUbahRow, error) {
@@ -527,6 +527,15 @@ func kunciLaporan(ctx context.Context, q *sqlc.Queries, id uuid.UUID) (sqlc.Lock
 		return l, fmt.Errorf("kunci laporan: %w", err)
 	}
 	return l, nil
+}
+
+func ringkasanDari(l sqlc.LockLaporanUntukUbahRow) RingkasanLaporan {
+	return RingkasanLaporan{
+		NamaSiswa:      l.NamaSiswa,
+		NamaMapel:      l.NamaMapel,
+		PeriodeMulai:   l.PeriodeMulai.Time,
+		PeriodeSelesai: l.PeriodeSelesai.Time,
+	}
 }
 
 func tanggalOpsional(t *time.Time) pgtype.Date {

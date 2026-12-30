@@ -30,7 +30,7 @@ type service interface {
 	CreateHonor(ctx context.Context, createdBy uuid.UUID, body CreateHonorRequest) (DetailHonor, error)
 	GetDetailHonor(ctx context.Context, a auth.Actor, id uuid.UUID) (DetailHonor, error)
 	UbahHonor(ctx context.Context, id uuid.UUID, body UbahHonorRequest) (DetailHonor, error)
-	UbahStatusHonor(ctx context.Context, id uuid.UUID, body UbahStatusHonorRequest) (DetailHonor, error)
+	UbahStatusHonor(ctx context.Context, userID, id uuid.UUID, body UbahStatusHonorRequest) (DetailHonor, error)
 	TambahItemHonor(ctx context.Context, id uuid.UUID, body TambahItemRequest) (DetailHonor, error)
 	HapusItemHonor(ctx context.Context, id, itemID uuid.UUID) (DetailHonor, error)
 	HapusHonor(ctx context.Context, id uuid.UUID) error
@@ -191,6 +191,12 @@ func (h *Handler) UbahHonor(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) UbahStatusHonor(w http.ResponseWriter, r *http.Request) {
+	actor, err := auth.CurrentUser(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
 	id, err := pathUUID(r, "id")
 	if err != nil {
 		httpx.WriteError(w, r, err)
@@ -203,7 +209,7 @@ func (h *Handler) UbahStatusHonor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	detail, err := h.svc.UbahStatusHonor(r.Context(), id, body)
+	detail, err := h.svc.UbahStatusHonor(r.Context(), actor.UserID, id, body)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return

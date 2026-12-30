@@ -2,11 +2,10 @@ package honor
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/google/uuid"
-	"github.com/shopspring/decimal"
 
+	"bimbelin/internal/helpers/rupiah"
 	"bimbelin/internal/platform/middleware/auth"
 	"bimbelin/internal/sources/mailer"
 )
@@ -23,11 +22,11 @@ func (s *Service) emailDibayar(p PembayaranTercatat, pelaku uuid.UUID) {
 }
 
 func suratDibayar(p PembayaranTercatat) mailer.Surat {
-	jumlah := rupiah(p.Jumlah)
+	jumlah := rupiah.Format(p.Jumlah)
 	cuplikan := jumlah + " sudah dibayar, lunas"
 	sisa := "Lunas"
 	if p.Detail.Sisa.IsPositive() {
-		sisa = rupiah(p.Detail.Sisa)
+		sisa = rupiah.Format(p.Detail.Sisa)
 		cuplikan = fmt.Sprintf("%s sudah dibayar, sisa %s", jumlah, sisa)
 	}
 
@@ -51,15 +50,4 @@ func suratDibayar(p PembayaranTercatat) mailer.Surat {
 		Tombol: "Lihat honor",
 		Tujuan: tujuan + p.Detail.HonorID.String(),
 	}
-}
-
-func rupiah(n decimal.Decimal) string {
-	bulat, pecahan, _ := strings.Cut(n.StringFixed(2), ".")
-	for i := len(bulat) - 3; i > 0; i -= 3 {
-		bulat = bulat[:i] + "." + bulat[i:]
-	}
-	if pecahan != "00" {
-		bulat += "," + pecahan
-	}
-	return "Rp" + bulat
 }

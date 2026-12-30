@@ -100,9 +100,9 @@ func TestSusunPertemuanSesuaiRole(t *testing.T) {
 		PertemuanBaru: PertemuanBaru{
 			ID:             uuid.New(),
 			NamaMapel:      "Matematika",
-			Siswa:          []SiswaBaru{{SiswaID: uuid.New(), Nama: "Andini", Tarif: rupiah(75_000)}},
+			Siswa:          []SiswaBaru{{SiswaID: uuid.New(), Nama: "Andini", Tarif: uang(75_000)}},
 			Tutor:          []TutorBaru{{TutorID: id, Nama: "Budi"}},
-			TotalPertemuan: rupiah(75_000),
+			TotalPertemuan: uang(75_000),
 		},
 		PertemuanTersimpan: PertemuanTersimpan{Status: "terjadwal"},
 	}

@@ -8,6 +8,11 @@ import (
 	"bimbelin/internal/helpers/pagination"
 )
 
+type PerubahanTutor struct {
+	NamaMapel string
+	NamaTutor []string
+}
+
 type ListTutorMapelParams struct {
 	Search  string
 	Status  string

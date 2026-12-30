@@ -22,15 +22,17 @@ type repository interface {
 }
 
 type Service struct {
-	repo  repository
-	foto  PenyimpananFoto
-	email pengirimEmail
+	repo      repository
+	foto      PenyimpananFoto
+	email     pengirimEmail
+	aktivitas pencatatAktivitas
 }
 
-func NewService(repo repository, foto PenyimpananFoto, email pengirimEmail) *Service {
+func NewService(repo repository, foto PenyimpananFoto, email pengirimEmail, aktivitas pencatatAktivitas) *Service {
 	return &Service{
-		repo:  repo,
-		foto:  foto,
-		email: email,
+		repo:      repo,
+		foto:      foto,
+		email:     email,
+		aktivitas: aktivitas,
 	}
 }

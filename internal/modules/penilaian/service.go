@@ -25,17 +25,19 @@ type repository interface {
 	GetPenilaianPertemuan(ctx context.Context, a auth.Actor, pertemuanID uuid.UUID) ([]SiswaPenilaian, error)
 	UbahKomponenPenilaian(ctx context.Context, a auth.Actor, penilaianID uuid.UUID, ids []uuid.UUID) (PenilaianSiswa, error)
 	SimpanPenilaianSiswa(ctx context.Context, a auth.Actor, penilaianID uuid.UUID, isi IsiPenilaian) (SiswaPenilaian, error)
-	SimpanKehadiran(ctx context.Context, a auth.Actor, pertemuanID uuid.UUID, list []KehadiranSiswa) ([]SiswaPenilaian, error)
+	SimpanKehadiran(ctx context.Context, a auth.Actor, pertemuanID uuid.UUID, list []KehadiranSiswa) (KehadiranTersimpan, error)
 	GetPenilaianSiswa(ctx context.Context, siswaID uuid.UUID, f PenilaianSiswaFilter) ([]PertemuanPenilaianSiswa, int64, error)
 }
 
 type Service struct {
-	repo repository
+	repo      repository
+	aktivitas pencatatAktivitas
 }
 
-func NewService(repo repository) *Service {
+func NewService(repo repository, aktivitas pencatatAktivitas) *Service {
 	return &Service{
-		repo: repo,
+		repo:      repo,
+		aktivitas: aktivitas,
 	}
 }
 
@@ -233,7 +235,11 @@ func (s *Service) SimpanKehadiran(ctx context.Context, a auth.Actor, pertemuanID
 		}
 		return nil, err
 	}
-	return hasil, nil
+
+	if aktivitas := aktivitasKehadiran(hasil); aktivitas != "" {
+		s.aktivitas.Catat(ctx, a.UserID, aktivitas)
+	}
+	return hasil.Siswa, nil
 }
 
 func validasiKehadiran(body SimpanKehadiranRequest) ([]KehadiranSiswa, error) {

@@ -50,23 +50,29 @@ type pengirimEmail interface {
 	Kirim(s mailer.Surat)
 }
 
-type Service struct {
-	repo     repository
-	tokens   *auth.Token
-	sessions auth.UserStore
-	google   googleVerifier
-	quota    passwordQuota
-	email    pengirimEmail
+type pencatatAktivitas interface {
+	Catat(ctx context.Context, userID uuid.UUID, aktivitas string)
 }
 
-func NewService(r repository, tokens *auth.Token, sessions auth.UserStore, google googleVerifier, quota passwordQuota, email pengirimEmail) *Service {
+type Service struct {
+	repo      repository
+	tokens    *auth.Token
+	sessions  auth.UserStore
+	google    googleVerifier
+	quota     passwordQuota
+	email     pengirimEmail
+	aktivitas pencatatAktivitas
+}
+
+func NewService(r repository, tokens *auth.Token, sessions auth.UserStore, google googleVerifier, quota passwordQuota, email pengirimEmail, aktivitas pencatatAktivitas) *Service {
 	return &Service{
-		repo:     r,
-		tokens:   tokens,
-		sessions: sessions,
-		google:   google,
-		quota:    quota,
-		email:    email,
+		repo:      r,
+		tokens:    tokens,
+		sessions:  sessions,
+		google:    google,
+		quota:     quota,
+		email:     email,
+		aktivitas: aktivitas,
 	}
 }
 
@@ -105,7 +111,12 @@ func (s *Service) LoginbyEmail(ctx context.Context, body LoginEmail) (LoginResul
 		return LoginResult{}, httpx.Forbidden("Akun kamu nonaktif, hubungi owner")
 	}
 
-	return s.buatSesi(ctx, akun)
+	hasil, err := s.buatSesi(ctx, akun)
+	if err != nil {
+		return LoginResult{}, err
+	}
+	s.aktivitas.Catat(ctx, akun.ID, "Login dengan email")
+	return hasil, nil
 }
 
 func (s *Service) LoginByGoogle(ctx context.Context, body LoginGoogle) (LoginResult, error) {
@@ -131,7 +142,12 @@ func (s *Service) LoginByGoogle(ctx context.Context, body LoginGoogle) (LoginRes
 		return LoginResult{}, httpx.Forbidden("Akun kamu nonaktif, hubungi owner")
 	}
 
-	return s.buatSesi(ctx, akun)
+	hasil, err := s.buatSesi(ctx, akun)
+	if err != nil {
+		return LoginResult{}, err
+	}
+	s.aktivitas.Catat(ctx, akun.ID, "Login dengan Google")
+	return hasil, nil
 }
 
 func (s *Service) tautkanGoogle(ctx context.Context, gu oauth.GoogleUser) (Identity, error) {
@@ -232,7 +248,10 @@ func (s *Service) GantiPassword(ctx context.Context, p auth.Payload, body GantiP
 	}
 
 	if sudahPunya {
+		s.aktivitas.Catat(ctx, id, "Mengubah password")
 		s.email.Kirim(emailPasswordDiubah(akun, time.Now()))
+	} else {
+		s.aktivitas.Catat(ctx, id, "Membuat password")
 	}
 	return sudahPunya, nil
 }

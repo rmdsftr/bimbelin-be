@@ -16,9 +16,9 @@ import (
 )
 
 type repository interface {
-	TambahTutorMapel(ctx context.Context, mapelID int64, ids []uuid.UUID) (int64, error)
+	TambahTutorMapel(ctx context.Context, mapelID int64, ids []uuid.UUID) (PerubahanTutor, error)
 	GetListTutorMapel(ctx context.Context, f TutorMapelFilter) ([]MapelTutor, int64, error)
-	HapusTutorMapel(ctx context.Context, mapelID int64, userID uuid.UUID) error
+	HapusTutorMapel(ctx context.Context, mapelID int64, userID uuid.UUID) (PerubahanTutor, error)
 	GetListPertemuanTutor(ctx context.Context, f PertemuanTutorFilter) ([]PertemuanTutor, int64, error)
 	TutorAda(ctx context.Context, id uuid.UUID) (bool, error)
 	GetListMapelTutor(ctx context.Context, tutorID uuid.UUID, paging pagination.Params) ([]MapelPerTutor, int64, error)
@@ -26,17 +26,23 @@ type repository interface {
 	GetListCalonSiswa(ctx context.Context, f CalonSiswaFilter) ([]CalonSiswa, int64, error)
 }
 
-type Service struct {
-	repo repository
+type pencatatAktivitas interface {
+	Catat(ctx context.Context, userID uuid.UUID, aktivitas string)
 }
 
-func NewService(repo repository) *Service {
+type Service struct {
+	repo      repository
+	aktivitas pencatatAktivitas
+}
+
+func NewService(repo repository, aktivitas pencatatAktivitas) *Service {
 	return &Service{
-		repo: repo,
+		repo:      repo,
+		aktivitas: aktivitas,
 	}
 }
 
-func (s *Service) TambahTutorMapel(ctx context.Context, body TambahTutorMapelRequest) (HasilTambahTutor, error) {
+func (s *Service) TambahTutorMapel(ctx context.Context, aktorID uuid.UUID, body TambahTutorMapelRequest) (HasilTambahTutor, error) {
 	if body.MapelID < 1 {
 		return HasilTambahTutor{}, httpx.BadRequest("Mapel wajib dipilih", nil)
 	}
@@ -61,7 +67,7 @@ func (s *Service) TambahTutorMapel(ctx context.Context, body TambahTutorMapelReq
 		ids = append(ids, id)
 	}
 
-	ditambahkan, err := s.repo.TambahTutorMapel(ctx, body.MapelID, ids)
+	perubahan, err := s.repo.TambahTutorMapel(ctx, body.MapelID, ids)
 	if err != nil {
 		var tidakValid *TutorTidakValid
 		switch {
@@ -75,6 +81,11 @@ func (s *Service) TambahTutorMapel(ctx context.Context, body TambahTutorMapelReq
 		return HasilTambahTutor{}, err
 	}
 
+	if len(perubahan.NamaTutor) > 0 {
+		s.aktivitas.Catat(ctx, aktorID, fmt.Sprintf("Menambah tutor %s ke mapel %s", strings.Join(perubahan.NamaTutor, ", "), perubahan.NamaMapel))
+	}
+
+	ditambahkan := int64(len(perubahan.NamaTutor))
 	return HasilTambahTutor{
 		Ditambahkan:    ditambahkan,
 		SudahTerdaftar: int64(len(ids)) - ditambahkan,
@@ -89,15 +100,19 @@ func (s *Service) GetListTutorMapel(ctx context.Context, p ListTutorMapelParams)
 	return s.repo.GetListTutorMapel(ctx, f)
 }
 
-func (s *Service) HapusTutorMapel(ctx context.Context, mapelID int64, userID uuid.UUID) error {
-	err := s.repo.HapusTutorMapel(ctx, mapelID, userID)
+func (s *Service) HapusTutorMapel(ctx context.Context, aktorID uuid.UUID, mapelID int64, userID uuid.UUID) error {
+	perubahan, err := s.repo.HapusTutorMapel(ctx, mapelID, userID)
 	switch {
 	case errors.Is(err, ErrTutorTidakTerdaftar):
 		return httpx.NotFound("Tutor tidak terdaftar di mapel ini", err)
 	case errors.Is(err, ErrTutorSudahPunyaPertemuan):
 		return httpx.Conflict("Tutor sudah punya pertemuan di mapel ini, tidak bisa dihapus", err)
+	case err != nil:
+		return err
 	}
-	return err
+
+	s.aktivitas.Catat(ctx, aktorID, fmt.Sprintf("Menghapus tutor %s dari mapel %s", strings.Join(perubahan.NamaTutor, ", "), perubahan.NamaMapel))
+	return nil
 }
 
 func (s *Service) GetListPertemuanTutor(ctx context.Context, a identity.Actor, tutorID uuid.UUID, p ListPertemuanTutorParams) ([]PertemuanTutor, int64, error) {

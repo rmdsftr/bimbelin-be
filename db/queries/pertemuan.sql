@@ -231,7 +231,7 @@ INSERT INTO pertemuan_materi (pertemuan_id, materi_id, mapel_id, urutan)
 SELECT @pertemuan_id::uuid, unnest(@materi_ids::bigint[]), @mapel_id::bigint, unnest(@urutan::smallint[]);
 
 -- name: LockPertemuanUntukUbah :one
-SELECT mapel_id, status, tanggal, jam_mulai, durasi_menit, total_pertemuan
+SELECT mapel_id, status, tanggal, jam_mulai, durasi_menit, total_pertemuan, catatan
 FROM pertemuan
 WHERE id = $1
 FOR NO KEY UPDATE;
@@ -292,7 +292,7 @@ FOR UPDATE OF ps;
 DELETE FROM pertemuan_siswa WHERE id = $1;
 
 -- name: GetPertemuanSiswaUntukUbah :one
-SELECT ps.id, s.nama_siswa, ps.tarif, ps.is_hadir,
+SELECT ps.id, s.nama_siswa, ps.tarif, ps.is_hadir, ps.biaya_tambahan, ps.catatan,
        EXISTS (SELECT 1 FROM tagihan_item ti WHERE ti.pertemuan_siswa_id = ps.id) AS sudah_ditagih
 FROM pertemuan_siswa ps
 JOIN siswa s ON s.id = ps.siswa_id

@@ -225,6 +225,7 @@ func (r *Repository) LockPertemuan(ctx context.Context, id uuid.UUID) (Pertemuan
 		MapelID:         row.MapelID,
 		Status:          string(row.Status),
 		TotalPertemuan:  row.TotalPertemuan,
+		Catatan:         row.Catatan,
 	}, nil
 }
 

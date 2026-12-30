@@ -86,9 +86,10 @@ WHERE l.siswa_id = @siswa_id::uuid
   AND (sqlc.narg(tanggal_sampai)::date IS NULL OR l.periode_mulai <= sqlc.narg(tanggal_sampai)::date);
 
 -- name: LockLaporanUntukUbah :one
-SELECT l.status, l.periode_mulai, l.periode_selesai, m.nama_mapel
+SELECT l.status, l.periode_mulai, l.periode_selesai, m.nama_mapel, s.nama_siswa
 FROM laporan_siswa l
 JOIN mapel m ON m.id = l.mapel_id
+JOIN siswa s ON s.id = l.siswa_id
 WHERE l.id = $1
 FOR NO KEY UPDATE OF l;
 

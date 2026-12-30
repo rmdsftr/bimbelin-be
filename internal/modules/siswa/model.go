@@ -43,6 +43,14 @@ type NewTarif struct {
 	Catatan   *string
 }
 
+type DetailTarif struct {
+	NamaSiswa   string
+	NamaJenjang string
+	NamaMapel   string
+	Tarif       decimal.Decimal
+	Catatan     *string
+}
+
 type UpdateTarif struct {
 	ID         uuid.UUID
 	SetTarif   bool

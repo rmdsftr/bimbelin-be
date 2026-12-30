@@ -40,12 +40,14 @@ type repository interface {
 }
 
 type Service struct {
-	repo repository
+	repo      repository
+	aktivitas pencatatAktivitas
 }
 
-func NewService(repo repository) *Service {
+func NewService(repo repository, aktivitas pencatatAktivitas) *Service {
 	return &Service{
-		repo: repo,
+		repo:      repo,
+		aktivitas: aktivitas,
 	}
 }
 
@@ -187,7 +189,7 @@ func validasiDiskon(diskon decimal.Decimal) error {
 	return nil
 }
 
-func (s *Service) UbahStatusTagihan(ctx context.Context, id uuid.UUID, body UbahStatusTagihanRequest) (DetailTagihan, error) {
+func (s *Service) UbahStatusTagihan(ctx context.Context, userID, id uuid.UUID, body UbahStatusTagihanRequest) (DetailTagihan, error) {
 	if err := validasiUbahStatus(body); err != nil {
 		return DetailTagihan{}, err
 	}
@@ -201,6 +203,8 @@ func (s *Service) UbahStatusTagihan(ctx context.Context, id uuid.UUID, body Ubah
 	case err != nil:
 		return DetailTagihan{}, err
 	}
+
+	s.aktivitas.Catat(ctx, userID, aktivitasFinal(detail))
 	return detail, nil
 }
 
@@ -343,6 +347,8 @@ func (s *Service) CatatPembayaran(ctx context.Context, createdBy uuid.UUID, body
 	case err != nil:
 		return DetailTagihan{}, err
 	}
+
+	s.aktivitas.Catat(ctx, createdBy, aktivitasPembayaran(detail, p))
 	return detail, nil
 }
 

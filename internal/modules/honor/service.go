@@ -46,14 +46,16 @@ type repository interface {
 }
 
 type Service struct {
-	repo  repository
-	email pengirimEmail
+	repo      repository
+	email     pengirimEmail
+	aktivitas pencatatAktivitas
 }
 
-func NewService(repo repository, email pengirimEmail) *Service {
+func NewService(repo repository, email pengirimEmail, aktivitas pencatatAktivitas) *Service {
 	return &Service{
-		repo:  repo,
-		email: email,
+		repo:      repo,
+		email:     email,
+		aktivitas: aktivitas,
 	}
 }
 
@@ -205,7 +207,7 @@ func (s *Service) GetDetailHonor(ctx context.Context, a auth.Actor, id uuid.UUID
 	return detail, nil
 }
 
-func (s *Service) UbahStatusHonor(ctx context.Context, id uuid.UUID, body UbahStatusHonorRequest) (DetailHonor, error) {
+func (s *Service) UbahStatusHonor(ctx context.Context, userID, id uuid.UUID, body UbahStatusHonorRequest) (DetailHonor, error) {
 	if err := validasiUbahStatus(body); err != nil {
 		return DetailHonor{}, err
 	}
@@ -219,6 +221,8 @@ func (s *Service) UbahStatusHonor(ctx context.Context, id uuid.UUID, body UbahSt
 	case err != nil:
 		return DetailHonor{}, err
 	}
+
+	s.aktivitas.Catat(ctx, userID, aktivitasFinal(detail))
 	return detail, nil
 }
 
@@ -372,6 +376,7 @@ func (s *Service) CatatPembayaran(ctx context.Context, createdBy uuid.UUID, body
 		return DetailHonor{}, err
 	}
 
+	s.aktivitas.Catat(ctx, createdBy, aktivitasPembayaran(tercatat))
 	s.emailDibayar(tercatat, createdBy)
 	return tercatat.Detail, nil
 }

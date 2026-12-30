@@ -40,7 +40,7 @@ func run(ctx context.Context) error {
 	}
 	defer pool.Close()
 
-	svc := users.NewService(users.NewRepository(pool, sqlc.New(pool), storage.NewR2(cfg.Cloudflare)), nil)
+	svc := users.NewService(users.NewRepository(pool, sqlc.New(pool), storage.NewR2(cfg.Cloudflare)), nil, nil)
 	email, err := svc.CreateFirstOwner(ctx, users.NewOwner{
 		Nama:     owner.Name,
 		Email:    owner.Email,

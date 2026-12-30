@@ -279,6 +279,36 @@ func (q *Queries) GetSiswaUntukTarif(ctx context.Context, id uuid.UUID) (GetSisw
 	return i, err
 }
 
+const getTarifSiswa = `-- name: GetTarifSiswa :one
+SELECT s.nama_siswa, j.nama_jenjang, m.nama_mapel, t.tarif, t.catatan
+FROM tarif_siswa t
+JOIN siswa s ON s.id = t.siswa_id
+JOIN jenjang j ON j.id = t.jenjang_id
+JOIN mapel m ON m.id = t.mapel_id
+WHERE t.id = $1
+`
+
+type GetTarifSiswaRow struct {
+	NamaSiswa   string          `json:"nama_siswa"`
+	NamaJenjang string          `json:"nama_jenjang"`
+	NamaMapel   string          `json:"nama_mapel"`
+	Tarif       decimal.Decimal `json:"tarif"`
+	Catatan     *string         `json:"catatan"`
+}
+
+func (q *Queries) GetTarifSiswa(ctx context.Context, id uuid.UUID) (GetTarifSiswaRow, error) {
+	row := q.db.QueryRow(ctx, getTarifSiswa, id)
+	var i GetTarifSiswaRow
+	err := row.Scan(
+		&i.NamaSiswa,
+		&i.NamaJenjang,
+		&i.NamaMapel,
+		&i.Tarif,
+		&i.Catatan,
+	)
+	return i, err
+}
+
 const listSekolah = `-- name: ListSekolah :many
 SELECT sekolah
 FROM siswa

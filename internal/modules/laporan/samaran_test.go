@@ -114,7 +114,7 @@ func TestTulisNarasiMemakaiNickname(t *testing.T) {
 			_, sm := buatSamaran(bahanContoh("Acil", "Latihan rutin."))
 			var stream strings.Builder
 
-			narasi, err := NewService(nil, fakePenulis{potongan: c.potongan}).TulisNarasi(context.Background(), NarasiSiap{samaran: sm}, func(teks string) error {
+			narasi, err := NewService(nil, fakePenulis{potongan: c.potongan}, &fakeAktivitas{}).TulisNarasi(context.Background(), NarasiSiap{samaran: sm}, func(teks string) error {
 				stream.WriteString(teks)
 				return nil
 			})

@@ -22,8 +22,8 @@ type service interface {
 	CreateLaporan(ctx context.Context, createdBy uuid.UUID, body CreateLaporanRequest) (DetailLaporan, error)
 	GetListLaporanSiswa(ctx context.Context, siswaID uuid.UUID, p ListLaporanParams) ([]DetailLaporan, int64, error)
 	UbahLaporan(ctx context.Context, id uuid.UUID, body UbahLaporanRequest) (DetailLaporan, error)
-	HapusLaporan(ctx context.Context, id uuid.UUID) error
-	UbahStatusLaporan(ctx context.Context, id uuid.UUID, body UbahStatusLaporanRequest) (DetailLaporan, error)
+	HapusLaporan(ctx context.Context, userID, id uuid.UUID) error
+	UbahStatusLaporan(ctx context.Context, userID, id uuid.UUID, body UbahStatusLaporanRequest) (DetailLaporan, error)
 	DownloadPDF(ctx context.Context, id uuid.UUID) (FilePDF, error)
 }
 
@@ -147,6 +147,12 @@ func (h *Handler) UbahLaporan(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) UbahStatusLaporan(w http.ResponseWriter, r *http.Request) {
+	actor, err := auth.CurrentUser(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
 	id, err := laporanIDDari(r)
 	if err != nil {
 		httpx.WriteError(w, r, err)
@@ -159,7 +165,7 @@ func (h *Handler) UbahStatusLaporan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	detail, err := h.svc.UbahStatusLaporan(r.Context(), id, body)
+	detail, err := h.svc.UbahStatusLaporan(r.Context(), actor.UserID, id, body)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -169,13 +175,19 @@ func (h *Handler) UbahStatusLaporan(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) HapusLaporan(w http.ResponseWriter, r *http.Request) {
+	actor, err := auth.CurrentUser(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
 	id, err := laporanIDDari(r)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
 
-	if err := h.svc.HapusLaporan(r.Context(), id); err != nil {
+	if err := h.svc.HapusLaporan(r.Context(), actor.UserID, id); err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}

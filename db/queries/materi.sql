@@ -57,15 +57,20 @@ UPDATE materi SET is_active = FALSE WHERE mapel_id = $1 AND is_active;
 -- name: AktifkanMateriByMapel :exec
 UPDATE materi SET is_active = TRUE WHERE mapel_id = $1 AND NOT is_active;
 
+-- name: GetMateri :one
+SELECT mt.topik, mt.deskripsi, mp.nama_mapel, j.nama_jenjang
+FROM materi mt
+JOIN mapel mp ON mp.id = mt.mapel_id
+JOIN jenjang j ON j.id = mt.jenjang_id
+WHERE mt.id = $1
+FOR UPDATE OF mt;
+
 -- name: GetMapelMateri :one
 SELECT mp.id AS mapel_id, mp.is_active
 FROM materi mt
 JOIN mapel mp ON mp.id = mt.mapel_id
 WHERE mt.id = $1
 FOR SHARE OF mp;
-
--- name: LockMateri :exec
-SELECT id FROM materi WHERE id = $1 FOR UPDATE;
 
 -- name: UpdateMateri :exec
 UPDATE materi SET
@@ -96,6 +101,7 @@ WHERE m.id = r.id AND m.urutan <> r.rn;
 -- name: ListMateriIDByMapelJenjang :many
 SELECT id FROM materi
 WHERE mapel_id = @mapel_id::bigint AND jenjang_id = @jenjang_id::bigint
+ORDER BY urutan, id
 FOR UPDATE;
 
 -- name: UpdateUrutanMateri :execrows

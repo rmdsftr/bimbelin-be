@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 
 	"bimbelin/internal/helpers/pagination"
 )
@@ -34,6 +35,27 @@ type KehadiranSiswa struct {
 	SiswaID        uuid.UUID
 	Hadir          bool
 	DurasiTambahan int16
+}
+
+type IsiKehadiran struct {
+	Hadir          bool
+	DurasiTambahan int16
+	BiayaTambahan  decimal.Decimal
+}
+
+type PerubahanKehadiran struct {
+	NamaSiswa string
+	Lama      IsiKehadiran
+	Baru      IsiKehadiran
+}
+
+type KehadiranTersimpan struct {
+	Siswa       []SiswaPenilaian
+	NamaMapel   string
+	Tanggal     time.Time
+	MulaiMenit  int
+	PertamaKali bool
+	Perubahan   []PerubahanKehadiran
 }
 
 type ListPenilaianSiswaParams struct {

@@ -117,6 +117,14 @@ ORDER BY j.urutan, LOWER(m.nama_mapel), t.id;
 -- name: SiswaAda :one
 SELECT EXISTS (SELECT 1 FROM siswa WHERE id = $1);
 
+-- name: GetTarifSiswa :one
+SELECT s.nama_siswa, j.nama_jenjang, m.nama_mapel, t.tarif, t.catatan
+FROM tarif_siswa t
+JOIN siswa s ON s.id = t.siswa_id
+JOIN jenjang j ON j.id = t.jenjang_id
+JOIN mapel m ON m.id = t.mapel_id
+WHERE t.id = $1;
+
 -- name: UpdateTarifSiswa :one
 WITH t AS (
     UPDATE tarif_siswa ts SET
